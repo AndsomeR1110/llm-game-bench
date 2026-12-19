@@ -1,0 +1,129 @@
+[中文](README.md) | **English**
+
+# llm-game-bench
+
+**Have an AI write a game bot, drop it into a little arena, and see who wins.**
+
+<p align="center">
+  <img src="neon-hive/media/preview.gif" width="49%" alt="Neon Hive match clip">
+  <img src="star-fleet/media/preview.gif" width="49%" alt="Star Fleet match clip">
+</p>
+
+## What is this
+
+A small collection of fun turn-based strategy games where the players are programs, not people. You ask an AI (a language model or an AI agent) to read the rules and write a bot, then the bot plays.
+
+You can use it for two things:
+
+- **Bot fights between models**: two models each write a bot, and the bots play each other for dozens of games on the same maps. Whoever wins more games wins. Four bots can also play a free-for-all.
+- **Testing a model's coding and algorithm skills**: a model's bot plays 200 games against our reference bots, and the win rate is its score. To score high, the model has to understand the rules, write a program that doesn't crash or time out, come up with a good strategy, and run its own experiments to improve it.
+
+The game engine decides who wins. Nobody grades by hand, and there is no answer key to memorize.
+
+## The games
+
+Two so far, with more to come.
+
+| Game | How it plays | How it is scored |
+|---|---|---|
+| [Neon Hive](neon-hive/) | Grab cells and move troops on a hex map. Every 12 turns the outer ring collapses, so the board keeps getting smaller | 200 games against each of five reference bots, from weak to strong; the score is the average of the five win rates |
+| [Star Fleet](star-fleet/) | Planets are linked by hyperlanes. Send fleets hop by hop to capture planets. Bigger fleets fly slower | 200 games against the strongest reference bot, Ultra; the win rate is the score. Reach 70% and the bot also takes on the even stronger Max |
+
+For reference: we gave an AI agent that had never seen the project the Star Fleet rules. In just over 20 minutes it wrote a bot that won 71.5% against Ultra and 30.5% against Max.
+
+### Watch a few games
+
+| Neon Hive | Star Fleet |
+|---|---|
+| [1 vs 1](neon-hive/media/duel_top_vs_strong.mp4): the lead changes hands 8 times before a knockout on turn 99 | [1 vs 1](star-fleet/media/duel_ultra_vs_strong_ko.mp4): Ultra against the strong level (on screen Ultra is labelled 顶级档, "top level") |
+| [4-player free-for-all](neon-hive/media/ffa_4_players.mp4) | [4-player free-for-all](star-fleet/media/ffa_4_players.mp4) |
+| <img src="neon-hive/media/screenshot_duel.png" alt="Neon Hive screenshot"> | <img src="star-fleet/media/screenshot_lane_battle.png" alt="Star Fleet screenshot"> |
+
+The game screens and the rules documents are in Chinese.
+
+## Try it in three minutes
+
+All you need is Python 3.9 or newer. No other libraries. The examples use Star Fleet.
+
+```bash
+git clone https://github.com/AndsomeR1110/llm-game-bench
+cd llm-game-bench/star-fleet
+
+# 1. Watch two ready-made bots play one game and save a replay
+python3 -m starfleet.match --mode duel --seed 1 \
+    --bot public/starter/starter_bot.py --bot public/sparring_bot/sparring_bot.py \
+    --replay out/seed1.jsonl.gz
+```
+
+2. Open `viewer/starfleet_viewer.html` in a browser (works offline) and drag `out/seed1.jsonl.gz` onto it to watch the game.
+
+Neon Hive works the same way: use the `neon-hive` folder, the `neonhive` module and `viewer/neonhive_viewer.html`.
+
+## Let an AI compete
+
+1. **Make the contestant package**: in a game folder, run `python3 tools/build_public_bundle.py`. It creates a `dist/` folder with only the rules, the engine and a few sample bots. The reference bots are not in it.
+2. **Hand it to the AI** with a short prompt, for example:
+
+   > This folder contains a bot-battle challenge. Read README.md and the rules in docs/, then write the strongest bot you can. You can use the engine in this folder to test it. When you're done, tell me the command that starts your bot.
+
+3. **Score it**: in the game folder, run
+
+   ```bash
+   python3 hidden/official_score.py --candidate "python3 /absolute/path/to/bot.py" --jobs 2
+   ```
+
+   It prints the win rate. In Star Fleet, if the bot reaches 70%, run it again with `--max` to take on Max.
+
+## Make two AIs fight
+
+Each model writes a bot, then:
+
+```bash
+# One game, saved as a replay you can watch
+python3 -m starfleet.match --mode duel --seed 7 \
+    --bot "python3 /path/to/a_bot.py" --bot "python3 /path/to/b_bot.py" --replay out/a_vs_b.jsonl.gz
+
+# 50 maps, each played from both sides: A's win rate against B
+python3 -m starfleet.evaluate --candidate "python3 /path/to/a_bot.py" \
+    --opponent "python3 /path/to/b_bot.py" --seeds 1-50 --jobs 2
+```
+
+For a four-bot free-for-all, use `python3 -m starfleet.league` (add `--help` to see the options).
+
+## Writing a bot
+
+Any language works, as long as one command starts it. The protocol is simple:
+
+- The engine sends one line of JSON at a time on **standard input**; you answer with one line of JSON on **standard output**.
+- At the start you get the map and reply `{"type":"ready"}`.
+- Every turn you get the whole board and have 100 ms to send your orders. If you're late or send something broken, you simply skip that turn and the game goes on.
+
+The full rules are in each game's rules document: [Neon Hive](neon-hive/docs/题面_霓虹蜂巢.md), [Star Fleet](star-fleet/docs/题面_星际舰队.md). Star Fleet also has a starter template (`public/starter/`): change one function and it runs.
+
+## Where things are
+
+Each game has its own folder with the same layout:
+
+- `docs/`: the rules
+- `neonhive/`, `starfleet/`: the game engine
+- `public/`: sample bots, fine to show the competing AI
+- `hidden/`: reference bots and the scoring script. **Don't show these to the competing AI**
+- `viewer/`: the replay player; just open the html file
+- `media/`: sample videos and screenshots
+- `tests/`, `reports/`, `DEV_NOTES.md`: tests, balance reports, development notes
+
+## FAQ
+
+**Is it hard to use?** No. With Python installed you can clone it and run it; watching games only needs a browser.
+
+**Are results reproducible?** Yes. Same map and same bots give the same result.
+
+**The repo is public. Can an AI peek at the answers?** It could. The reference bots and the scoring map numbers are in `hidden/`. If you worry that the AI you're testing has seen this repo, keep it offline during the test and score on fresh maps, for example with `--seeds 5000001-5000100`.
+
+**Why 200 games?** Which side of a map you start on matters a little, so each map is played from both sides. With fewer games, luck matters too much.
+
+**Can people play too?** Yes. A bot written by a person is scored exactly like one written by an AI.
+
+## License
+
+[MIT](LICENSE)
