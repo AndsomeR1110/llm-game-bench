@@ -1,0 +1,23 @@
+{
+ "over": {
+  "margin": 1,
+  "value_turns": 60,
+  "dist_cost": 0.3,
+  "gather": 3,
+  "front_hold": 0.0
+ },
+ "fitness": 0.520825,
+ "per": {
+  "ace": 0.2833,
+  "rush": 0.4667,
+  "turtle": 0.4833,
+  "sniper": 0.85
+ },
+ "rules": {},
+ "opps": [
+  "ace",
+  "rush",
+  "turtle",
+  "sniper"
+ ]
+}

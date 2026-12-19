@@ -1,0 +1,23 @@
+{
+ "over": {
+  "reserve_hops": 1,
+  "enemy_ratio": 0.5,
+  "dist_cost": 3.0,
+  "gather": 2,
+  "verify": true
+ },
+ "fitness": 0.691675,
+ "per": {
+  "ace": 0.3167,
+  "rush": 0.9,
+  "expand": 0.55,
+  "sniper": 1.0
+ },
+ "rules": {},
+ "opps": [
+  "ace",
+  "rush",
+  "expand",
+  "sniper"
+ ]
+}

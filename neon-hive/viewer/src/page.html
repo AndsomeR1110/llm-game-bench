@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>霓虹蜂巢 · 回放播放器</title>
+<style>
+  :root { --bg: #F0EBE1; --card: #FAF7F1; --fg: #25231F; --dim: #857E72; --line: #DCD5C8; --acc: #25231F; --red: #A8473A; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden;
+    font: 14px/1.4 Inter,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",system-ui,sans-serif; }
+  #stage { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; }
+  #cv { display: block; background: var(--bg); cursor: crosshair; }
+  #cv.drag { cursor: grabbing; }
+  #cv.chart { cursor: pointer; }
+  body.rec #cv { cursor: none; }
+  body.rec #bar { display: none; }
+  #bar { position: fixed; left: 0; right: 0; bottom: 0; height: 52px; display: flex; align-items: center; gap: 8px; padding: 0 12px;
+    background: var(--card); border-top: 1px solid var(--line); user-select: none; }
+  button, select { font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+    height: 32px; padding: 0 10px; cursor: pointer; }
+  button:hover, select:hover { border-color: var(--dim); background: #fff; }
+  select option { background: var(--card); }
+  button.ic { width: 34px; padding: 0; }
+  #play { width: 44px; color: var(--card); background: var(--acc); border-color: var(--acc); font-weight: 700; }
+  button.tg { color: var(--dim); }
+  button.tg.on { color: var(--fg); border-color: var(--fg); }
+  #scrub { flex: 1; min-width: 80px; accent-color: var(--acc); }
+  #vol { width: 70px; accent-color: var(--acc); }
+  #turn { min-width: 104px; text-align: right; font-variant-numeric: tabular-nums; color: var(--dim); }
+  #list { max-width: 230px; }
+  .sep { width: 1px; height: 26px; background: var(--line); }
+  #recBtn { border-color: var(--red); color: var(--red); }
+  #recBtn:hover { background: #F6E9E4; }
+  #tip { position: absolute; pointer-events: none; padding: 6px 10px; background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+    font-size: 13px; opacity: 0; transition: opacity .1s; white-space: nowrap; box-shadow: 0 2px 8px rgba(60,50,30,.12); }
+  #tip.on { opacity: 1; }
+  .ov { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; pointer-events: none; }
+  .ov.on { display: flex; }
+  #drop { background: rgba(240,235,225,.85); border: 2px dashed var(--fg); font-size: 26px; color: var(--fg); }
+  #empty { flex-direction: column; gap: 14px; color: var(--dim); text-align: center; pointer-events: auto; }
+  #empty h1 { margin: 0; font: 800 48px Inter,system-ui,sans-serif; color: var(--fg); letter-spacing: .06em; }
+  #empty h2 { margin: 0; font-weight: 600; color: var(--fg); }
+  #empty button { height: 40px; padding: 0 22px; font-size: 16px; }
+  #hint { align-items: flex-end; padding-bottom: 12%; }
+  #hint span { background: var(--card); border: 1px solid var(--line); padding: 10px 18px; border-radius: 10px; color: var(--fg); font-size: 16px; box-shadow: 0 2px 10px rgba(60,50,30,.12); }
+  #loading { background: rgba(240,235,225,.6); font-size: 18px; color: var(--fg); }
+  #msg { position: fixed; left: 50%; top: 16px; transform: translateX(-50%); max-width: 80vw; padding: 9px 16px; border-radius: 9px;
+    background: var(--card); border: 1px solid #C9A86A; color: var(--fg); opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 5; box-shadow: 0 2px 10px rgba(60,50,30,.15); }
+  #msg.on { opacity: 1; }
+  #expov { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); padding: 8px 14px; border-radius: 8px; background: var(--red);
+    color: #fff; display: none; z-index: 6; font-size: 14px; }
+  #expov.on { display: block; }
+  #help { position: fixed; inset: 0; background: rgba(240,235,225,.85); display: none; align-items: center; justify-content: center; z-index: 7; }
+  #help.on { display: flex; }
+  #help div { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 22px 28px; max-width: 660px; line-height: 1.9; box-shadow: 0 4px 20px rgba(60,50,30,.15); }
+  #help kbd { display: inline-block; min-width: 26px; text-align: center; padding: 0 6px; border: 1px solid var(--line); border-radius: 5px; background: #fff; font-family: inherit; }
+  body.paper .neonOnly { display: none; }
+  @media (max-width: 900px) { #list, .opt, .sep { display: none; } }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="cv" width="1920" height="1080"></canvas>
+  <div id="tip"></div>
+  <div class="ov" id="drop">松开鼠标载入回放</div>
+  <div class="ov" id="loading">正在读取回放…</div>
+  <div class="ov" id="hint"><span>空格播放 · ← → 逐回合 · R 录屏模式 · 也可以把回放文件拖进来</span></div>
+  <div class="ov" id="empty">
+    <h1>NEON HIVE</h1>
+    <h2>霓虹蜂巢 · 回放播放器</h2>
+    <div>把回放文件（.jsonl 或 .jsonl.gz）拖到这里，或者</div>
+    <div><button onclick="document.getElementById('file').click()">选择回放文件</button></div>
+  </div>
+</div>
+<div id="bar">
+  <button id="open" title="打开回放文件（可多选）">打开回放</button>
+  <select id="list" title="已载入的回放" style="display:none"></select>
+  <div class="sep"></div>
+  <button class="ic" id="first" title="回到开头（Home）">⏮</button>
+  <button class="ic" id="prev" title="上一回合（←）">◀</button>
+  <button id="play" title="播放（空格）">▶</button>
+  <button class="ic" id="next" title="下一回合（→）">▶︎|</button>
+  <button class="ic" id="last" title="跳到结尾（End）">⏭</button>
+  <input type="range" id="scrub" min="0" max="1" step="0.01" value="0" title="拖动定位">
+  <span id="turn">—</span>
+  <select id="speed" title="速度（↑ ↓）">
+    <option value="1">1 回合/秒</option><option value="2">2 回合/秒</option><option value="3">3 回合/秒</option><option value="4">4 回合/秒</option>
+    <option value="5">5 回合/秒</option><option value="6">6 回合/秒</option><option value="8">8 回合/秒</option><option value="12">12 回合/秒</option><option value="20">20 回合/秒</option>
+  </select>
+  <select id="cam" class="opt" title="镜头（C）"><option value="fixed">固定镜头</option><option value="storm">跟随塌陷</option></select>
+  <button class="tg opt" id="tNum" title="格子上的兵力数字（N）">数字</button>
+  <button class="tg opt" id="tOrd" title="行军轨迹（O）">行军</button>
+  <button class="tg opt neonOnly" id="tBloom" title="辉光（B）">辉光</button>
+  <button class="tg opt" id="tSnd" title="音效开关（M）">音效</button>
+  <input type="range" id="vol" class="opt" min="0" max="1" step="0.05" value="0.7" title="音量">
+  <div class="sep"></div>
+  <button id="recBtn" title="全屏自动播放整局，没有界面，适合录屏（R，Esc 退出）">● 录屏模式</button>
+  <button id="expBtn" class="opt" title="在浏览器里把整局录成 1920×1080 视频文件">导出视频</button>
+  <button class="ic" id="helpBtn" title="快捷键">?</button>
+</div>
+<div id="msg"></div>
+<div id="expov"></div>
+<div id="help"><div>
+  <b>快捷键</b><br>
+  <kbd>空格</kbd> 播放 / 暂停　<kbd>←</kbd><kbd>→</kbd> 上一 / 下一回合（按住 Shift 跳 10 回合）　<kbd>Home</kbd><kbd>End</kbd> 开头 / 结尾<br>
+  <kbd>↑</kbd><kbd>↓</kbd> 调速度　<kbd>C</kbd> 固定镜头 / 跟随塌陷　<kbd>N</kbd> 兵力数字　<kbd>O</kbd> 行军路线　<kbd>M</kbd> 音效开关<br>
+  <kbd>R</kbd> 录屏模式（全屏自动播放整局：片头 → 对局 → 结算，<kbd>Esc</kbd> 退出）　<kbd>F</kbd> 全屏<br>
+  地图上滚轮缩放、拖动平移，双击或 <kbd>0</kbd> 复位；鼠标悬停看格子详情。点下方胜率曲线（或拖着走）跳到那个回合，圆点和红三角是关键时刻。<br>
+  <b>网址参数</b>：<code>?record=1</code> 载入后直接进录屏模式，<code>tps=4</code> 固定速度，<code>cam=fixed</code> 固定镜头，<code>scale=2</code> 输出 3840×2160，
+  <code>colors=3F6A9E,B85C45,5E8B5A,B58A3C</code> 换配色，<code>style=neon</code> 换回旧的发光画面，<code>board=3d</code> 换回立体柱子，<code>sound=0</code> 默认静音，<code>src=回放地址</code> 从同一网站读回放，<code>demo=ffa</code> 先放 4 人示例。
+</div></div>
+<input type="file" id="file" multiple accept=".gz,.jsonl,.json,.txt,application/gzip" hidden>
+<script type="application/octet-stream" id="demo-duel" data-name="@@DEMO_DUEL_NAME@@">@@DEMO_DUEL@@</script>
+<script type="application/octet-stream" id="demo-ffa" data-name="@@DEMO_FFA_NAME@@">@@DEMO_FFA@@</script>
+<script>
+/*@@CORE@@*/
+</script>
+<script>
+/*@@SFX@@*/
+</script>
+<script>
+/*@@PAPER@@*/
+</script>
+<script>
+/*@@APP@@*/
+</script>
+</body>
+</html>

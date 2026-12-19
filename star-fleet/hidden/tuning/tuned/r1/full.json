@@ -1,0 +1,32 @@
+{
+ "over": {
+  "margin": 0,
+  "margin_frac": 0.0,
+  "reserve": 0.25,
+  "value_turns": 30,
+  "dist_cost": 2.0,
+  "enemy_w": 2.5,
+  "front_hold": 0.6,
+  "verify": false,
+  "snipe": true,
+  "snipe_window": 5,
+  "safe_margin": 0,
+  "horizon": 60
+ },
+ "fitness": 0.8866799999999999,
+ "per": {
+  "full": 0.65,
+  "rush": 0.9667,
+  "expand": 0.8667,
+  "turtle": 0.95,
+  "sniper": 1.0
+ },
+ "rules": {},
+ "opps": [
+  "full",
+  "rush",
+  "expand",
+  "turtle",
+  "sniper"
+ ]
+}

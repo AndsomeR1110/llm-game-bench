@@ -1,0 +1,2174 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>星际舰队 · 回放播放器</title>
+<style>
+  :root { --bg: #F0EBE1; --card: #FAF7F1; --fg: #25231F; --dim: #857E72; --line: #DCD5C8; --acc: #25231F; --red: #A8473A; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden;
+    font: 14px/1.4 Inter,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",system-ui,sans-serif; }
+  #stage { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; }
+  #cv { display: block; background: var(--bg); cursor: crosshair; }
+  #cv.drag { cursor: grabbing; }
+  #cv.chart { cursor: pointer; }
+  body.rec #cv { cursor: none; }
+  body.rec #bar { display: none; }
+  #bar { position: fixed; left: 0; right: 0; bottom: 0; height: 52px; display: flex; align-items: center; gap: 8px; padding: 0 12px;
+    background: var(--card); border-top: 1px solid var(--line); user-select: none; }
+  button, select { font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+    height: 32px; padding: 0 10px; cursor: pointer; }
+  button:hover, select:hover { border-color: var(--dim); background: #fff; }
+  select option { background: var(--card); }
+  button.ic { width: 34px; padding: 0; }
+  #play { width: 44px; color: var(--card); background: var(--acc); border-color: var(--acc); font-weight: 700; }
+  button.tg { color: var(--dim); }
+  button.tg.on { color: var(--fg); border-color: var(--fg); }
+  #scrub { flex: 1; min-width: 80px; accent-color: var(--acc); }
+  #vol { width: 70px; accent-color: var(--acc); }
+  #turn { min-width: 104px; text-align: right; font-variant-numeric: tabular-nums; color: var(--dim); }
+  #list { max-width: 230px; }
+  .sep { width: 1px; height: 26px; background: var(--line); }
+  #recBtn { border-color: var(--red); color: var(--red); }
+  #recBtn:hover { background: #F6E9E4; }
+  #tip { position: absolute; pointer-events: none; padding: 6px 10px; background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+    font-size: 13px; opacity: 0; transition: opacity .1s; white-space: nowrap; box-shadow: 0 2px 8px rgba(60,50,30,.12); }
+  #tip.on { opacity: 1; }
+  .ov { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; pointer-events: none; }
+  .ov.on { display: flex; }
+  #drop { background: rgba(240,235,225,.85); border: 2px dashed var(--fg); font-size: 26px; color: var(--fg); }
+  #empty { flex-direction: column; gap: 14px; color: var(--dim); text-align: center; pointer-events: auto; }
+  #empty h1 { margin: 0; font: 800 48px Inter,system-ui,sans-serif; color: var(--fg); letter-spacing: .06em; }
+  #empty h2 { margin: 0; font-weight: 600; color: var(--fg); }
+  #empty button { height: 40px; padding: 0 22px; font-size: 16px; }
+  #hint { align-items: flex-end; padding-bottom: 12%; }
+  #hint span { background: var(--card); border: 1px solid var(--line); padding: 10px 18px; border-radius: 10px; color: var(--fg); font-size: 16px; box-shadow: 0 2px 10px rgba(60,50,30,.12); }
+  #loading { background: rgba(240,235,225,.6); font-size: 18px; color: var(--fg); }
+  #msg { position: fixed; left: 50%; top: 16px; transform: translateX(-50%); max-width: 80vw; padding: 9px 16px; border-radius: 9px;
+    background: var(--card); border: 1px solid #C9A86A; color: var(--fg); opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 5; box-shadow: 0 2px 10px rgba(60,50,30,.15); }
+  #msg.on { opacity: 1; }
+  #expov { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); padding: 8px 14px; border-radius: 8px; background: var(--red);
+    color: #fff; display: none; z-index: 6; font-size: 14px; }
+  #expov.on { display: block; }
+  #help { position: fixed; inset: 0; background: rgba(240,235,225,.85); display: none; align-items: center; justify-content: center; z-index: 7; }
+  #help.on { display: flex; }
+  #help div { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 22px 28px; max-width: 660px; line-height: 1.9; box-shadow: 0 4px 20px rgba(60,50,30,.15); }
+  #help kbd { display: inline-block; min-width: 26px; text-align: center; padding: 0 6px; border: 1px solid var(--line); border-radius: 5px; background: #fff; font-family: inherit; }
+  @media (max-width: 900px) { #list, .opt, .sep { display: none; } }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="cv" width="1920" height="1080"></canvas>
+  <div id="tip"></div>
+  <div class="ov" id="drop">松开鼠标载入回放</div>
+  <div class="ov" id="loading">正在读取回放…</div>
+  <div class="ov" id="hint"><span>空格播放 · ← → 逐回合 · 鼠标放在行星或舰队上看详情 · R 录屏模式 · 也可以把回放文件拖进来</span></div>
+  <div class="ov" id="empty">
+    <h1>STAR FLEET</h1>
+    <h2>星际舰队 · 回放播放器</h2>
+    <div>把回放文件（.jsonl 或 .jsonl.gz）拖到这里，或者</div>
+    <div><button onclick="document.getElementById('file').click()">选择回放文件</button></div>
+  </div>
+</div>
+<div id="bar">
+  <button id="open" title="打开回放文件（可多选）">打开回放</button>
+  <select id="list" title="已载入的回放" style="display:none"></select>
+  <div class="sep"></div>
+  <button class="ic" id="first" title="回到开头（Home）">⏮</button>
+  <button class="ic" id="prev" title="上一回合（←）">◀</button>
+  <button id="play" title="播放（空格）">▶</button>
+  <button class="ic" id="next" title="下一回合（→）">▶︎|</button>
+  <button class="ic" id="last" title="跳到结尾（End）">⏭</button>
+  <input type="range" id="scrub" min="0" max="1" step="0.01" value="0" title="拖动定位">
+  <span id="turn">—</span>
+  <select id="speed" title="速度（↑ ↓）">
+    <option value="1">1 回合/秒</option><option value="2">2 回合/秒</option><option value="3">3 回合/秒</option><option value="4">4 回合/秒</option>
+    <option value="5">5 回合/秒</option><option value="6">6 回合/秒</option><option value="8">8 回合/秒</option><option value="12">12 回合/秒</option><option value="20">20 回合/秒</option>
+  </select>
+  <button class="tg opt" id="tLab" title="舰队旁边的船数（N）">船数</button>
+  <button class="tg opt" id="tRoute" title="舰队正在走的航道（O）">去向</button>
+  <button class="tg opt" id="tSnd" title="音效开关（M）">音效</button>
+  <input type="range" id="vol" class="opt" min="0" max="1" step="0.05" value="0.7" title="音量">
+  <div class="sep"></div>
+  <button id="recBtn" title="全屏自动播放整局，没有界面，适合录屏（R，Esc 退出）">● 录屏模式</button>
+  <button id="expBtn" class="opt" title="在浏览器里把整局录成 1920×1080 视频文件">导出视频</button>
+  <button class="ic" id="helpBtn" title="快捷键">?</button>
+</div>
+<div id="msg"></div>
+<div id="expov"></div>
+<div id="help"><div>
+  <b>快捷键</b><br>
+  <kbd>空格</kbd> 播放 / 暂停　<kbd>←</kbd><kbd>→</kbd> 上一 / 下一回合（按住 Shift 跳 10 回合）　<kbd>Home</kbd><kbd>End</kbd> 开头 / 结尾<br>
+  <kbd>↑</kbd><kbd>↓</kbd> 调速度　<kbd>N</kbd> 舰队船数　<kbd>O</kbd> 舰队去向　<kbd>M</kbd> 音效开关<br>
+  <kbd>R</kbd> 录屏模式（全屏自动播放整局：片头 → 对局 → 结算，<kbd>Esc</kbd> 退出）　<kbd>F</kbd> 全屏<br>
+  星图上滚轮缩放、拖动平移，双击或 <kbd>0</kbd> 复位；鼠标放在行星或舰队上看详情。点下方胜率曲线（或拖着走）跳到那个回合，圆点是关键时刻，底部的小菱形是太空遭遇战。<br>
+  <b>网址参数</b>：<code>?record=1</code> 载入后直接进录屏模式，<code>tps=4</code> 固定速度，<code>scale=2</code> 输出 3840×2160，
+  <code>colors=3F6A9E,B85C45,5E8B5A,9A6FB0</code> 换配色，<code>routes=0</code> 关舰队去向，<code>sound=0</code> 默认静音，<code>src=回放地址</code> 从同一网站读回放，<code>demo=ffa</code> 先放 4 人示例，<code>autoplay=1</code> 载入后直接播放。
+</div></div>
+<input type="file" id="file" multiple accept=".gz,.jsonl,.json,.txt,application/gzip" hidden>
+<script type="application/octet-stream" id="demo-duel" data-name=""></script>
+<script type="application/octet-stream" id="demo-ffa" data-name=""></script>
+<script>
+/* Star Fleet (星际舰队) replay viewer: core (no DOM). gzip, parsing, model, record timeline.
+ * Runs in the browser (inlined into starfleet_viewer.html) and in Node (tools/render.js).
+ * The gzip fallback is copied from the Neon Hive viewer. */
+(function (root) {
+'use strict';
+const SF = {};
+SF.VERSION = '2.0.0';
+const TAU = Math.PI * 2;
+const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+
+/* ------------------------------------------------------------------ gzip (fallback when DecompressionStream is missing) */
+const LBASE = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
+const LEXT = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
+const DBASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
+const DEXT = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
+const CLORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+function huff(lengths, n) {
+  const count = new Uint16Array(16), sym = new Uint16Array(n), offs = new Uint16Array(16);
+  for (let i = 0; i < n; i++) count[lengths[i]]++;
+  count[0] = 0;
+  for (let l = 1; l < 15; l++) offs[l + 1] = offs[l] + count[l];
+  for (let i = 0; i < n; i++) if (lengths[i]) sym[offs[lengths[i]]++] = i;
+  return { count, sym };
+}
+let FIXED = null;
+function fixedTables() {
+  if (FIXED) return FIXED;
+  const l = new Uint8Array(288);
+  for (let i = 0; i < 144; i++) l[i] = 8;
+  for (let i = 144; i < 256; i++) l[i] = 9;
+  for (let i = 256; i < 280; i++) l[i] = 7;
+  for (let i = 280; i < 288; i++) l[i] = 8;
+  const d = new Uint8Array(30).fill(5);
+  FIXED = { lit: huff(l, 288), dist: huff(d, 30) };
+  return FIXED;
+}
+/** Inflate raw deflate data starting at `start`; returns {out, end}. */
+function inflateRaw(data, start, sizeHint) {
+  let inpos = start, bitbuf = 0, bitcnt = 0;
+  let out = new Uint8Array(Math.max(1 << 16, sizeHint || data.length * 5)), outlen = 0;
+  const need = n => { while (bitcnt < n) { if (inpos >= data.length) throw new Error('gzip 数据被截断'); bitbuf |= data[inpos++] << bitcnt; bitcnt += 8; } };
+  const bits = n => { need(n); const v = bitbuf & ((1 << n) - 1); bitbuf >>>= n; bitcnt -= n; return v; };
+  const grow = n => { if (outlen + n > out.length) { let nl = out.length * 2; while (nl < outlen + n) nl *= 2; const o = new Uint8Array(nl); o.set(out.subarray(0, outlen)); out = o; } };
+  const decode = h => {
+    let code = 0, first = 0, index = 0;
+    for (let len = 1; len < 16; len++) {
+      if (bitcnt < 1) need(1);
+      code |= bitbuf & 1; bitbuf >>>= 1; bitcnt--;
+      const c = h.count[len];
+      if (code - c < first) return h.sym[index + (code - first)];
+      index += c; first += c; first <<= 1; code <<= 1;
+    }
+    throw new Error('gzip 数据损坏（哈夫曼码无效）');
+  };
+  let last;
+  do {
+    last = bits(1);
+    const type = bits(2);
+    if (type === 0) {
+      bitbuf = 0; bitcnt = 0;
+      if (inpos + 4 > data.length) throw new Error('gzip 数据被截断');
+      const len = data[inpos] | (data[inpos + 1] << 8); inpos += 4;
+      if (inpos + len > data.length) throw new Error('gzip 数据被截断');
+      grow(len); out.set(data.subarray(inpos, inpos + len), outlen); outlen += len; inpos += len;
+      continue;
+    }
+    let lit, dist;
+    if (type === 1) { const f = fixedTables(); lit = f.lit; dist = f.dist; }
+    else if (type === 2) {
+      const nlen = bits(5) + 257, ndist = bits(5) + 1, ncode = bits(4) + 4;
+      const cl = new Uint8Array(19);
+      for (let i = 0; i < ncode; i++) cl[CLORDER[i]] = bits(3);
+      const ch = huff(cl, 19);
+      const lens = new Uint8Array(nlen + ndist);
+      for (let i = 0; i < nlen + ndist;) {
+        const s = decode(ch);
+        if (s < 16) lens[i++] = s;
+        else {
+          let rep, val = 0;
+          if (s === 16) { if (i === 0) throw new Error('gzip 数据损坏'); val = lens[i - 1]; rep = 3 + bits(2); }
+          else if (s === 17) rep = 3 + bits(3);
+          else rep = 11 + bits(7);
+          if (i + rep > nlen + ndist) throw new Error('gzip 数据损坏');
+          while (rep--) lens[i++] = val;
+        }
+      }
+      lit = huff(lens.subarray(0, nlen), nlen);
+      dist = huff(lens.subarray(nlen), ndist);
+    } else throw new Error('gzip 数据损坏（块类型无效）');
+    for (;;) {
+      let s = decode(lit);
+      if (s < 256) { if (outlen >= out.length) grow(1); out[outlen++] = s; }
+      else if (s === 256) break;
+      else {
+        s -= 257;
+        if (s >= 29) throw new Error('gzip 数据损坏');
+        const len = LBASE[s] + bits(LEXT[s]);
+        const ds = decode(dist);
+        if (ds >= 30) throw new Error('gzip 数据损坏');
+        const d = DBASE[ds] + bits(DEXT[ds]);
+        if (d > outlen) throw new Error('gzip 数据损坏（回溯距离越界）');
+        grow(len);
+        for (let i = 0; i < len; i++) { out[outlen] = out[outlen - d]; outlen++; }
+      }
+    }
+  } while (!last);
+  return { out: out.subarray(0, outlen), end: inpos };
+}
+SF.isGzip = u8 => u8.length > 2 && u8[0] === 0x1f && u8[1] === 0x8b;
+/** Pure-JS gunzip (handles multi-member files). */
+SF.gunzipJS = function (u8) {
+  const parts = []; let pos = 0, total = 0;
+  while (pos + 10 <= u8.length && u8[pos] === 0x1f && u8[pos + 1] === 0x8b) {
+    if (u8[pos + 2] !== 8) throw new Error('不支持的 gzip 压缩方式');
+    const flg = u8[pos + 3]; let p = pos + 10;
+    if (flg & 4) { const xlen = u8[p] | (u8[p + 1] << 8); p += 2 + xlen; }
+    if (flg & 8) { while (p < u8.length && u8[p]) p++; p++; }
+    if (flg & 16) { while (p < u8.length && u8[p]) p++; p++; }
+    if (flg & 2) p += 2;
+    const isize = u8.length >= 4 ? (u8[u8.length - 4] | (u8[u8.length - 3] << 8) | (u8[u8.length - 2] << 16) | (u8[u8.length - 1] << 24)) >>> 0 : 0;
+    const r = inflateRaw(u8, p, parts.length === 0 ? isize + 16 : 0);
+    parts.push(r.out); total += r.out.length;
+    pos = r.end + 8;
+  }
+  if (parts.length === 1) return parts[0];
+  const all = new Uint8Array(total); let o = 0;
+  for (const p of parts) { all.set(p, o); o += p.length; }
+  return all;
+};
+/** gunzip using the browser's DecompressionStream when present, else the JS inflater. */
+SF.gunzip = async function (u8, opts) {
+  opts = opts || {};
+  if (!opts.forceJS && typeof DecompressionStream !== 'undefined' && typeof Blob !== 'undefined' && typeof Response !== 'undefined') {
+    try {
+      const stream = new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip'));
+      const buf = await new Response(stream).arrayBuffer();
+      return { bytes: new Uint8Array(buf), method: 'DecompressionStream' };
+    } catch (e) { /* fall back below */ }
+  }
+  return { bytes: SF.gunzipJS(u8), method: 'js-inflate' };
+};
+SF.bytesToText = async function (u8, opts) {
+  let method = 'plain';
+  if (SF.isGzip(u8)) { const r = await SF.gunzip(u8, opts); u8 = r.bytes; method = r.method; }
+  return { text: new TextDecoder('utf-8').decode(u8), method };
+};
+
+/* ------------------------------------------------------------------ parsing */
+SF.parseReplay = function (text) {
+  const warnings = [];
+  let header = null, result = null; const turns = [];
+  let bad = 0, lineNo = 0, start = 0; const n = text.length;
+  while (start < n) {
+    let end = text.indexOf('\n', start); if (end < 0) end = n;
+    lineNo++;
+    const line = text.slice(start, end).trim(); start = end + 1;
+    if (!line) continue;
+    let o; try { o = JSON.parse(line); } catch (e) { bad++; if (bad <= 3) warnings.push('第 ' + lineNo + ' 行不是合法 JSON，已跳过' + (start >= n ? '（文件可能被截断）' : '')); continue; }
+    if (!o || typeof o !== 'object') continue;
+    const t = o.type || (o.planets && o.rules ? 'header' : o.turn != null ? 'turn' : o.ranks ? 'result' : null);
+    if (t === 'header' && !header) header = o; else if (t === 'turn') turns.push(o); else if (t === 'result') result = o;
+  }
+  if (bad > 3) warnings.push('共有 ' + bad + ' 行无法解析');
+  if (!header) throw new Error('找不到 header 行：这不像是星际舰队的回放文件');
+  if (!Array.isArray(header.planets)) throw new Error('header 里没有 planets：这不像是星际舰队的回放文件');
+  if (/^starfleet-replay\/1$/.test(header.format || '') || (header.planets[0] && header.planets[0].orbit != null && header.planets[0].x == null))
+    throw new Error('这是旧版（公转轨道）规则的回放，这个播放器只读航道版（starfleet-replay/2）');
+  if (header.format && !/^starfleet-replay\/2$/.test(header.format)) warnings.push('回放格式是 ' + header.format + '，播放器按 starfleet-replay/2 读取，可能有偏差');
+  if (!Array.isArray(header.lanes)) throw new Error('header 里没有 lanes（航道）：这不像是航道版星际舰队的回放文件');
+  turns.sort((a, b) => (a.turn || 0) - (b.turn || 0));
+  if (!result) warnings.push('没有 result 行，这局可能没有正常结束');
+  return { header, turns, result, warnings };
+};
+
+/* ------------------------------------------------------------------ model */
+SF.KIND_NAME = { normal: '普通星', dock: '船坞星', fortress: '要塞星' };
+SF.SIZE_NAME = ['', '小', '中', '大'];
+
+SF.buildModel = function (raw) {
+  const h = raw.header, R = raw.result, turns = raw.turns, warnings = raw.warnings.slice();
+  const rules = h.rules || {};
+  const P = (h.players && h.players.length) || rules.players || 2;
+  const pl = h.planets, NP = pl.length;
+  const T = turns.length ? turns[turns.length - 1].turn : 0;
+  const names = Array.from({ length: P }, (_, p) => (h.players && h.players[p] != null ? String(h.players[p]) : '玩家 ' + (p + 1)));
+  const m = { raw, P, NP, T, names, rules, mode: h.mode || (P === 2 ? 'duel' : 'ffa'), seed: h.seed, planets: pl, homes: h.homes || [],
+    maxTurns: rules.max_turns || T, mapR: rules.map_radius || Math.max(...pl.map(q => Math.hypot(q.x, q.y))), warnings };
+  // ---- lanes: [[a, b, length]], adjacency, lane index by planet pair, chokepoints
+  m.lanes = (h.lanes || []).map(([a, b, len]) => ({ a: Math.min(a, b), b: Math.max(a, b), len: len != null ? len : Math.hypot(pl[a].x - pl[b].x, pl[a].y - pl[b].y) }));
+  m.laneIdx = new Map(); m.lanes.forEach((l, j) => m.laneIdx.set(l.a * 4096 + l.b, j));
+  m.laneOf = (a, b) => { const j = m.laneIdx.get(Math.min(a, b) * 4096 + Math.max(a, b)); return j == null ? -1 : j; };
+  m.adj = pl.map(() => []); for (const l of m.lanes) { m.adj[l.a].push([l.b, l.len]); m.adj[l.b].push([l.a, l.len]); }
+  m.between = betweenness(NP, m.adj);
+  { // a chokepoint: a planet that many shortest paths run through (top fifth of the map); fortresses there are the "咽喉要塞"
+    const srt = Array.from(m.between).sort((a, b) => b - a), cut = srt[Math.max(0, Math.floor(NP * 0.2) - 1)] || 0;
+    m.choke = pl.map((q, i) => m.between[i] > 0 && m.between[i] >= cut);
+  }
+  m.prodScore = rules.prod_score != null ? rules.prod_score : 20;
+  // ---- planet state per time k (after k turns)
+  const owner = new Int8Array((T + 1) * NP).fill(-1), ships = new Int32Array((T + 1) * NP);
+  for (const [i, o, s] of h.initial || []) { owner[i] = o; ships[i] = s; }
+  const byTurn = new Array(T + 1).fill(null);
+  for (const t of turns) if (t.turn >= 1 && t.turn <= T) byTurn[t.turn] = t;
+  for (let k = 1; k <= T; k++) {
+    owner.copyWithin(k * NP, (k - 1) * NP, k * NP); ships.copyWithin(k * NP, (k - 1) * NP, k * NP);
+    const t = byTurn[k]; if (!t) { warnings.push('缺少第 ' + k + ' 回合的记录'); continue; }
+    for (const [i, o, s] of t.changes || []) { owner[k * NP + i] = o; ships[k * NP + i] = s; }
+  }
+  m.owner = owner; m.ships = ships; m.byTurn = byTurn;
+  // ---- fleets
+  const fleets = [], fmap = new Map(), launchOut = new Int32Array((T + 1) * NP);
+  for (let k = 1; k <= T; k++) {
+    const t = byTurn[k]; if (!t) continue;
+    for (const L of t.launched || []) {
+      const [id, p, n, src, dst, arr] = L;
+      const a = pl[src] || { x: 0, y: 0 }, b = pl[dst] || { x: 0, y: 0 };
+      if (m.laneOf(src, dst) < 0) { if (!m._offLane) warnings.push('有舰队不是沿航道飞的（第 ' + k + ' 回合，#' + src + ' → #' + dst + '）'); m._offLane = true; }
+      const f = { id, p, n0: n, src, dst, lane: m.laneOf(src, dst), t0: k - 1, t1: arr, x0: a.x, y0: a.y, x1: b.x, y1: b.y, end: arr, endKind: 'land', deadTurn: arr, hist: [[k - 1, n, k - 1]] };
+      fleets.push(f); fmap.set(id, f); launchOut[k * NP + src] += n;
+    }
+  }
+  m.fleets = fleets; m.fleetById = fmap; m.launchOut = launchOut;
+  // ---- battles and landings
+  const battles = [], landings = [];
+  for (let k = 1; k <= T; k++) {
+    const t = byTurn[k]; if (!t) continue;
+    for (const b of t.battles || []) {
+      const [x, y, a, bb, na, nb, s, la, lb, at] = b, fa = fmap.get(a), fb = fmap.get(bb), d = Math.min(na, nb), tau = k - 1 + clamp(s == null ? 0.5 : s, 0, 1);
+      battles.push({ k, tau, x, y, a, b: bb, pa: fa ? fa.p : -1, pb: fb ? fb.p : -1, na, nb, d, la: la != null ? la : fa ? fa.src : -1, lb: lb != null ? lb : fa ? fa.dst : -1, at: at != null ? at : 0.5, fa, fb });
+      for (const [f, nn] of [[fa, na], [fb, nb]]) if (f) {
+        f.hist.push([tau, nn - d, k]);
+        if (nn - d <= 0) { f.end = tau; f.endKind = 'battle'; f.deadTurn = k; }
+      }
+    }
+    for (const L of t.landings || []) {
+      const pid = L[0], sides = L.slice(1, -2), win = L[L.length - 2], after = L[L.length - 1];
+      const prev = owner[(k - 1) * NP + pid];
+      landings.push({ k, planet: pid, sides, winner: win, after, prevOwner: prev, captured: win !== prev, contested: sides.length > 1 || (sides.length === 1 && sides[0][0] !== prev) });
+    }
+  }
+  m.battles = battles; m.landings = landings;
+  // ---- over-cap decay (engine 2.1.0): ships lost each turn on planets stacked above decay_limit x cap
+  const decay = [], decayByTurn = new Array(T + 1).fill(null), decayCum = new Float64Array((T + 1) * P), decayTurn = new Float64Array(T + 1);
+  for (let k = 1; k <= T; k++) {
+    decayCum.copyWithin(k * P, (k - 1) * P, k * P);
+    const t = byTurn[k]; if (!t || !t.decay || !t.decay.length) continue;
+    const arr = [];
+    for (const [pid, n] of t.decay) {
+      if (!(n > 0) || !pl[pid]) continue;
+      const o = owner[k * NP + pid] >= 0 ? owner[k * NP + pid] : owner[(k - 1) * NP + pid];
+      const d = { k, planet: pid, n, p: o, after: ships[k * NP + pid] };
+      decay.push(d); arr.push(d); if (o >= 0) decayCum[k * P + o] += n; decayTurn[k] += n;
+    }
+    if (arr.length) decayByTurn[k] = arr;
+  }
+  m.decay = decay; m.decayByTurn = decayByTurn; m.decayCum = decayCum; m.decayTurn = decayTurn; m.hasDecay = decay.length > 0 || rules.decay_rate != null;
+  m.decayLimit = rules.decay_limit != null ? rules.decay_limit : 1; m.decayRate = rules.decay_rate != null ? rules.decay_rate : 0;
+  // ---- per-player stats, scores, time bank
+  const st = new Float64Array((T + 1) * P * 3), score = new Float64Array((T + 1) * P), bank = new Float64Array((T + 1) * P).fill(-1);
+  const prodOf = i => pl[i].prod || 0;
+  { // time 0 from the initial state
+    for (let i = 0; i < NP; i++) { const o = owner[i]; if (o >= 0) { st[o * 3] += 1; st[o * 3 + 1] += ships[i]; st[o * 3 + 2] += prodOf(i); } }
+    for (let p = 0; p < P; p++) { score[p] = st[p * 3 + 1] + m.prodScore * st[p * 3 + 2]; bank[p] = rules.time_bank_ms != null ? rules.time_bank_ms : -1; }
+  }
+  // ships in flight per time k (for the consistency check)
+  const flying = new Float64Array((T + 1) * P);
+  for (const f of fleets) for (let k = f.t0 + 1; k < Math.min(T + 1, f.deadTurn); k++) { let n = f.n0; for (const hh of f.hist) if (hh[2] <= k) n = hh[1]; flying[k * P + f.p] += n; }
+  let mism = 0;
+  for (let k = 1; k <= T; k++) {
+    const t = byTurn[k];
+    const cs = new Float64Array(P * 3);
+    for (let i = 0; i < NP; i++) { const o = owner[k * NP + i]; if (o >= 0) { cs[o * 3] += 1; cs[o * 3 + 1] += ships[k * NP + i]; cs[o * 3 + 2] += prodOf(i); } }
+    for (let p = 0; p < P; p++) cs[p * 3 + 1] += flying[k * P + p];
+    for (let p = 0; p < P; p++) {
+      const s = t && t.stats && t.stats[p];
+      for (let j = 0; j < 3; j++) st[(k * P + p) * 3 + j] = s ? s[j] : cs[p * 3 + j];
+      if (s && (s[0] !== cs[p * 3] || Math.abs(s[1] - cs[p * 3 + 1]) > 0.5 || Math.abs(s[2] - cs[p * 3 + 2]) > 1e-6)) mism++;
+      score[k * P + p] = t && t.scores ? t.scores[p] : st[(k * P + p) * 3 + 1] + m.prodScore * st[(k * P + p) * 3 + 2];
+      bank[k * P + p] = t && t.bank_ms ? t.bank_ms[p] : bank[(k - 1) * P + p];
+    }
+  }
+  if (mism) warnings.push('有 ' + mism + ' 处玩家统计和回放里的行星、舰队对不上（以文件里的 stats 为准）');
+  m.st = st; m.score = score; m.bank = bank; m.flying = flying;
+  m.statAt = (k, p, j) => st[(k * P + p) * 3 + j];
+  // ---- elimination, status
+  m.eliminatedAt = new Array(P).fill(null);
+  for (let k = 1; k <= T; k++) { const t = byTurn[k]; if (t && t.eliminated) for (const p of t.eliminated) if (m.eliminatedAt[p] == null) m.eliminatedAt[p] = k; }
+  // ---- events (for commentary, chart marks and sounds)
+  const ev = [];
+  let leader = null;
+  for (let k = 1; k <= T; k++) {
+    const s = []; for (let p = 0; p < P; p++) s.push([score[k * P + p], p]); s.sort((a, b) => b[0] - a[0]);
+    if (k >= 5 && s.length > 1 && s[0][0] >= 1.06 * s[1][0] && s[0][0] > 0) {
+      if (leader != null && s[0][1] !== leader) ev.push({ turn: k, kind: 'lead', p: s[0][1], q: leader });
+      leader = s[0][1];
+    }
+    for (let p = 0; p < P; p++) if (m.eliminatedAt[p] === k) ev.push({ turn: k, kind: 'elim', p });
+    const t = byTurn[k];
+    if (t && t.status) for (let p = 0; p < P; p++) { const x = t.status[p]; if (x === 'timeout' || x === 'malformed' || x === 'crashed') { if (!ev.some(e => e.kind === x && e.p === p)) ev.push({ turn: k, kind: x, p }); } }
+  }
+  for (const L of landings) {
+    if (!L.captured) continue;
+    const pid = L.planet, q = pl[pid];
+    if (q.home_of >= 0 && L.prevOwner === q.home_of && L.winner >= 0) ev.push({ turn: L.k, kind: 'home', p: L.winner, q: L.prevOwner, planet: pid });
+    else if (L.prevOwner >= 0 && L.winner >= 0) ev.push({ turn: L.k, kind: 'take', p: L.winner, q: L.prevOwner, planet: pid, att: L.sides.reduce((a, s) => s[0] === L.winner ? a + s[1] : a, 0) });
+  }
+  for (const b of battles) ev.push({ turn: b.k, kind: 'battle', p: b.pa, q: b.pb, n: b.d, b });
+  ev.sort((a, b) => a.turn - b.turn);
+  m.events = ev;
+  // ---- fighting between players per turn: ships lost in lane battles plus ships lost landing on another player's planet.
+  // A stretch of 20+ turns after first contact with no turn of 60+ such losses is a standoff ("对峙").
+  const fightLoss = new Float64Array(T + 1);
+  for (const b of battles) fightLoss[b.k] += 2 * b.d;
+  for (const L of landings) if (L.prevOwner >= 0 && L.sides.some(([p]) => p !== L.prevOwner)) fightLoss[L.k] += Math.max(0, L.sides.reduce((a, s) => a + s[1], 0) - L.after);
+  m.fightLoss = fightLoss;
+  m.frontAt = k => { const out = []; for (let j = 0; j < m.lanes.length; j++) { const l = m.lanes[j], oa = owner[k * NP + l.a], ob = owner[k * NP + l.b]; if (oa >= 0 && ob >= 0 && oa !== ob) out.push(j); } return out; };
+  let contact = null; for (let k = 1; k <= T && contact == null; k++) if (m.frontAt(k).length) contact = k;
+  m.contact = contact; m.quiet = [];
+  { const st0 = contact != null ? contact : Math.min(T, 30); let s = null;
+    for (let k = st0 + 1; k <= T + 1; k++) {
+      const q = k <= T && fightLoss[k] < 60;
+      if (q && s == null) s = k; if (!q && s != null) { if (k - s >= 20) m.quiet.push([s, k - 1]); s = null; }
+    } }
+  m.quietAt = k => { for (const q of m.quiet) if (k >= q[0] && k <= q[1]) return q; return null; };
+
+  // ---- end
+  m.end = computeEnd(m, R, byTurn);
+  return m;
+};
+/** shortest-path betweenness with lane length as distance (Brandes), the same idea the map maker uses to place fortresses */
+function betweenness(n, adj) {
+  const cb = new Float64Array(n);
+  for (let s = 0; s < n; s++) {
+    const S = [], Pr = Array.from({ length: n }, () => []), sig = new Float64Array(n), dist = new Float64Array(n).fill(Infinity);
+    sig[s] = 1; dist[s] = 0; const done = new Uint8Array(n);
+    for (;;) { // dijkstra, small n
+      let v = -1, bd = Infinity; for (let i = 0; i < n; i++) if (!done[i] && dist[i] < bd) { bd = dist[i]; v = i; }
+      if (v < 0) break; done[v] = 1; S.push(v);
+      for (const [w, len] of adj[v]) { const nd = dist[v] + len;
+        if (nd < dist[w] - 1e-9) { dist[w] = nd; sig[w] = sig[v]; Pr[w] = [v]; }
+        else if (Math.abs(nd - dist[w]) <= 1e-9) { sig[w] += sig[v]; Pr[w].push(v); } }
+    }
+    const dl = new Float64Array(n);
+    while (S.length) { const w = S.pop(); for (const v of Pr[w]) dl[v] += sig[v] / sig[w] * (1 + dl[w]); if (w !== s) cb[w] += dl[w]; }
+  }
+  return cb;
+}
+function fleetShipsAt(f, tau) { let n = f.n0; for (const [t, v] of f.hist) if (t <= tau + 1e-9) n = v; else break; return n; }
+SF.fleetShipsAt = fleetShipsAt;
+
+function computeEnd(m, R, byTurn) {
+  const T = m.T, P = m.P, last = byTurn[T];
+  const scores = R && R.scores ? R.scores : Array.from({ length: P }, (_, p) => m.score[T * P + p]);
+  let ranks = R && R.ranks;
+  if (!ranks) { const ord = [...Array(P).keys()].sort((a, b) => scores[b] - scores[a]); ranks = new Array(P); ord.forEach((p, i) => { ranks[p] = i > 0 && scores[p] === scores[ord[i - 1]] ? ranks[ord[i - 1]] : i + 1; }); }
+  let kind = R && R.end;
+  if (!kind) kind = last && last.knockout != null ? 'knockout' : m.eliminatedAt.some(x => x != null) ? 'elimination' : 'turn_limit';
+  const winner = R ? R.winner : (ranks.filter(r => r === 1).length === 1 ? ranks.indexOf(1) : null);
+  const draw = R ? !!R.draw : winner == null;
+  let reason;
+  if (draw) reason = '平局';
+  else if (kind === 'knockout') reason = '碾压判胜（总兵力是对手的 ' + (m.rules.ko_ratio || 20) + ' 倍以上）';
+  else if (kind === 'elimination') reason = P === 2 ? '对手全军覆没' : '其余玩家全部出局';
+  else reason = '打满 ' + T + ' 回合，按得分定胜负';
+  return { kind: kind === 'knockout' ? 'ko' : kind, winner, draw, ranks, scores, reason, turn: T };
+}
+
+/* ------------------------------------------------------------------ geometry */
+/* planets do not move in the lane version */
+SF.planetXY = function (q) { return [q.x, q.y]; };
+SF.fleetXY = function (f, tau) { const u = clamp((tau - f.t0) / Math.max(1e-9, f.t1 - f.t0), 0, 1); return [f.x0 + (f.x1 - f.x0) * u, f.y0 + (f.y1 - f.y0) * u]; };
+
+/* ------------------------------------------------------------------ record timeline */
+/** Video pacing: about 45 seconds of play for a typical game. Returns {total, tps, at(t) -> {tau, endTime, intro, introT}}. */
+SF.defaultTps = function (m) { return m.P <= 2 ? clamp(Math.round(m.T / 45), 3, 6) : clamp(Math.round(m.T / 40), 4, 7); };
+SF.recordTimeline = function (model, opt) {
+  opt = opt || {};
+  const tps = opt.tps || SF.defaultTps(model);
+  const I = opt.intro != null ? opt.intro : 3.2, O = opt.outro != null ? opt.outro : 6.5, lead = 0.6;
+  const play = model.T / tps, total = I + lead + play + O;
+  return {
+    total, tps,
+    at(t) {
+      if (t < I) return { tau: 0, endTime: -1, intro: t < I - 0.8 ? 1 : 1 - (t - (I - 0.8)) / 0.8, introT: t };
+      if (t < I + lead) return { tau: 0, endTime: -1, intro: 0 };
+      const tp = t - I - lead;
+      if (tp < play) return { tau: tp * tps, endTime: -1, intro: 0 };
+      return { tau: model.T, endTime: t - I - lead - play, intro: 0 };
+    }
+  };
+};
+
+root.SF = SF;
+if (typeof module !== 'undefined' && module.exports) module.exports = SF;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+/* Star Fleet replay viewer · sound effects (same synth approach as the Neon Hive viewer).
+ * Every sound is synthesised here from plain maths (no audio files), so the page stays one file and the
+ * offline renderer (tools/render.js) gets exactly the same sounds as the browser.
+ *   SF.Sfx.make(type, amt)      -> Float32Array of samples at NH.Sfx.SR (mono)
+ *   SF.Sfx.events(model)        -> [{tau, type, amt}] sorted by tau; a sound starts when playback crosses tau
+ *   SF.Sfx.mixTrack(model, tl, fps, nFrames) -> Float32Array for a whole recorded video (offline render)
+ * Types: tick (each turn), launch (a big fleet takes off), clash (space encounter, heavier when bigger),
+ *        grab (a neutral planet taken), capture (an enemy planet taken), home (a home planet falls),
+ *        lead (lead change), elim (a player is out), finish (game over on score), ko (knockout). */
+(function (root) {
+'use strict';
+const SF = root.SF || (typeof require !== 'undefined' ? require('./core.js') : null);
+const SR = 44100, TAU = Math.PI * 2;
+const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+
+function rng(seed) { let s = seed >>> 0 || 1; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296 * 2 - 1; }; }
+function buf(sec) { return new Float32Array(Math.ceil(sec * SR)); }
+/** one-pole low-pass in place */
+function lp(a, hz) { const k = 1 - Math.exp(-TAU * hz / SR); let y = 0; for (let i = 0; i < a.length; i++) { y += (a[i] - y) * k; a[i] = y; } return a; }
+function hp(a, hz) { const k = 1 - Math.exp(-TAU * hz / SR); let y = 0; for (let i = 0; i < a.length; i++) { y += (a[i] - y) * k; a[i] -= y; } return a; }
+/** soft bell: a few sine partials with their own decays */
+function bell(out, t0, f, amp, dec) {
+  const P = [[1, 1, 1], [2.01, 0.32, 0.6], [3.02, 0.12, 0.4], [4.1, 0.05, 0.3]];
+  const s0 = Math.floor(t0 * SR);
+  for (let i = s0; i < out.length; i++) {
+    const t = (i - s0) / SR, att = Math.min(1, t / 0.006);
+    let v = 0; for (const [m, a, d] of P) v += a * Math.sin(TAU * f * m * t) * Math.exp(-t / (dec * d));
+    out[i] += amp * att * v;
+  }
+}
+/** pitched drum body: sine whose pitch falls from f0 to f1 */
+function body(out, t0, f0, f1, amp, dec) {
+  const s0 = Math.floor(t0 * SR); let ph = 0;
+  for (let i = s0; i < out.length; i++) {
+    const t = (i - s0) / SR, f = f1 + (f0 - f1) * Math.exp(-t / 0.045);
+    ph += TAU * f / SR; out[i] += amp * Math.min(1, t / 0.003) * Math.exp(-t / dec) * Math.sin(ph);
+  }
+}
+function noiseBurst(out, t0, amp, dec, hz, seed) {
+  const r = rng(seed), n = buf(Math.min(out.length / SR - t0, dec * 6));
+  for (let i = 0; i < n.length; i++) n[i] = r() * Math.exp(-i / SR / dec);
+  lp(n, hz); lp(n, hz);
+  const s0 = Math.floor(t0 * SR); for (let i = 0; i < n.length && s0 + i < out.length; i++) out[s0 + i] += amp * n[i];
+}
+function fadeTail(a, sec) { const n = Math.min(a.length, Math.floor(sec * SR)); for (let i = 0; i < n; i++) a[a.length - 1 - i] *= i / n; return a; }
+
+const MAKERS = {
+  // a soft wooden tick, barely there
+  tick() {
+    const o = buf(0.09);
+    for (let i = 0; i < o.length; i++) { const t = i / SR, e = Math.exp(-t / 0.012); o[i] = 0.05 * e * (Math.sin(TAU * 1250 * t) + 0.5 * Math.sin(TAU * 2530 * t)); }
+    noiseBurst(o, 0, 0.025, 0.004, 3000, 7);
+    return fadeTail(o, 0.01);
+  },
+  // a deep thud, louder and longer for bigger battles
+  clash(amt) {
+    amt = clamp(amt, 0, 1);
+    const o = buf(0.7 + 0.4 * amt);
+    body(o, 0, 150, 46, 0.18 + 0.26 * amt, 0.16 + 0.16 * amt);
+    noiseBurst(o, 0, 0.1 + 0.12 * amt, 0.03 + 0.03 * amt, 900, 11);
+    body(o, 0.004, 320, 120, 0.05 * amt, 0.05);
+    return fadeTail(o, 0.05);
+  },
+  // a big fleet takes off: a short airy whoosh rising in pitch
+  launch(amt) {
+    amt = clamp(amt, 0, 1);
+    const len = 0.45 + 0.25 * amt, o = buf(len), r = rng(5); let y1 = 0, y2 = 0;
+    for (let i = 0; i < o.length; i++) {
+      const t = i / SR, u = t / len, hz = 500 + 2200 * u, k = 1 - Math.exp(-TAU * hz / SR);
+      y1 += (r() - y1) * k; y2 += (y1 - y2) * k;
+      o[i] = (0.05 + 0.06 * amt) * Math.sin(Math.PI * Math.pow(u, 0.7)) * (y1 - y2) * 3;
+    }
+    return fadeTail(o, 0.03);
+  },
+  // a neutral planet taken: a light wooden pop
+  grab() {
+    const o = buf(0.35);
+    body(o, 0, 420, 260, 0.08, 0.05);
+    bell(o, 0.01, 880, 0.035, 0.12);
+    return fadeTail(o, 0.03);
+  },
+  // an enemy planet taken: a firm thud with a bright ping on top
+  capture() {
+    const o = buf(0.9);
+    body(o, 0, 190, 70, 0.22, 0.14);
+    noiseBurst(o, 0, 0.07, 0.02, 1400, 17);
+    bell(o, 0.02, 784, 0.06, 0.35);
+    return fadeTail(o, 0.05);
+  },
+  // a home planet falls: low hit and a falling two-note bell
+  home() {
+    const o = buf(2.0);
+    body(o, 0, 140, 38, 0.42, 0.36);
+    noiseBurst(o, 0, 0.18, 0.05, 900, 29);
+    bell(o, 0.08, 392.0, 0.09, 0.7); bell(o, 0.24, 293.7, 0.1, 0.9);
+    return fadeTail(o, 0.15);
+  },
+  // the lead changes hands: two bright notes going up
+  lead() { const o = buf(1.4); bell(o, 0, 659.3, 0.12, 0.5); bell(o, 0.11, 987.8, 0.11, 0.6); return fadeTail(o, 0.1); },
+  // a player is out: three notes going down over a soft thud
+  elim() {
+    const o = buf(1.8);
+    body(o, 0, 120, 50, 0.25, 0.22);
+    bell(o, 0.02, 523.3, 0.09, 0.5); bell(o, 0.16, 392.0, 0.09, 0.5); bell(o, 0.30, 261.6, 0.11, 0.8);
+    return fadeTail(o, 0.15);
+  },
+  // game over on score: a warm major arpeggio
+  finish() {
+    const o = buf(3.2);
+    body(o, 0, 110, 48, 0.25, 0.3);
+    [[0, 261.6], [0.09, 329.6], [0.18, 392.0], [0.30, 523.3], [0.30, 659.3]].forEach(([t, f]) => bell(o, t, f, 0.085, 1.1));
+    return fadeTail(o, 0.4);
+  },
+  // knockout: big hit, then the chord
+  ko() {
+    const o = buf(3.6);
+    body(o, 0, 170, 40, 0.55, 0.42);
+    noiseBurst(o, 0, 0.3, 0.06, 1200, 31);
+    [[0.14, 196.0], [0.14, 392.0], [0.22, 493.9], [0.30, 587.3], [0.42, 784.0]].forEach(([t, f]) => bell(o, t, f, 0.085, 1.2));
+    return fadeTail(o, 0.4);
+  },
+};
+
+const cache = new Map();
+function make(type, amt) {
+  const sized = type === 'clash' || type === 'launch', q = Math.round(clamp(amt || 0, 0, 1) * 8);
+  const key = sized ? type + ':' + q : type;
+  if (!cache.has(key)) cache.set(key, MAKERS[type](sized ? q / 8 : amt));
+  return cache.get(key);
+}
+
+/** When each sound plays, in turn units (tau). Turn k animates while tau goes from k-1 to k. */
+function events(m) {
+  const ev = [], T = m.T;
+  for (let k = 1; k <= T; k++) ev.push({ tau: k - 1 + 0.02, type: 'tick', amt: 0 });
+  // fighting: at most one sound per turn, the biggest one, louder for bigger clashes
+  const best = new Map();
+  // lane encounters, and fights on landing at another player's planet; the size is the ships lost
+  for (const bt of m.battles || []) { const v = 2 * (bt.d || 0); const c = best.get(bt.k); if (!c || v > c.v) best.set(bt.k, { v, tau: bt.tau }); }
+  for (const L of m.landings || []) {
+    if (!(L.prevOwner >= 0 && L.sides.some(s => s[0] !== L.prevOwner))) continue;
+    const v = Math.max(0, L.sides.reduce((a, s) => a + s[1], 0) - L.after); if (v < 30) continue;
+    const c = best.get(L.k); if (!c || v > c.v) best.set(L.k, { v, tau: L.k - 1 + 0.84 });
+  }
+  const bv = [...best.values()].map(c => c.v).sort((a, b) => a - b), bmx = bv.length ? bv[bv.length - 1] : 1;
+  for (const c of best.values()) ev.push({ tau: Math.max(0.01, c.tau), type: 'clash', amt: clamp(Math.sqrt(c.v / Math.max(12, bmx)), 0.2, 1) });
+  // landings that take a planet: one sound per turn, the most important one
+  const take = new Map(), rankOf = { grab: 1, capture: 2, home: 3 };
+  for (const L of m.landings || []) {
+    if (!L.captured || L.winner < 0) continue;
+    const q = m.planets[L.planet];
+    const type = L.prevOwner < 0 ? 'grab' : (q && q.home_of >= 0 && q.home_of === L.prevOwner ? 'home' : 'capture');
+    const c = take.get(L.k); if (!c || rankOf[type] > rankOf[c]) take.set(L.k, type);
+  }
+  for (const [k, type] of take) if (!(type !== 'grab' && m.end && m.end.kind === 'ko' && k >= T)) ev.push({ tau: Math.max(0.01, k - 1 + 0.86), type, amt: 0 });
+  // big launches: the top few percent of fleet sizes, one per turn
+  const sizes = (m.fleets || []).map(f => f.n0).sort((a, b) => a - b);
+  if (sizes.length) {
+    const thr = Math.max(12, sizes[Math.floor(sizes.length * 0.9)]), mx = sizes[sizes.length - 1], seen = new Set();
+    for (const f of m.fleets) if (f.n0 >= thr && !seen.has(f.t0)) { seen.add(f.t0); ev.push({ tau: f.t0 + 0.04, type: 'launch', amt: clamp((f.n0 - thr) / Math.max(1, mx - thr), 0, 1) }); }
+  }
+  for (const e of m.events || []) {
+    if (e.kind === 'lead') ev.push({ tau: Math.max(0.01, e.turn - 1 + 0.45), type: 'lead', amt: 0 });
+    if (e.kind === 'elim' && !(m.end && m.end.kind === 'ko' && e.turn >= T)) ev.push({ tau: Math.max(0.01, e.turn - 1 + 0.55), type: 'elim', amt: 0 });
+  }
+  ev.push({ tau: T - 0.001, type: m.end && m.end.kind === 'ko' ? 'ko' : 'finish', amt: 0 });
+  ev.sort((a, b) => a.tau - b.tau);
+  return ev;
+}
+
+/** Mix the whole sound track of a recorded video (same timeline as the frames). */
+function mixTrack(m, tl, fps, nFrames, gain) {
+  gain = gain == null ? 0.9 : gain;
+  const ev = events(m), out = new Float32Array(Math.ceil(nFrames / fps * SR) + SR);
+  let prev = -1, j = 0, lastTick = -1;
+  for (let f = 0; f < nFrames; f++) {
+    const s = tl.at(f / fps), tau = s.intro > 0 && s.tau === 0 ? -1 : s.tau;
+    while (j < ev.length && ev[j].tau <= tau) {
+      if (ev[j].tau > prev) {
+        const e = ev[j], t = f / fps;
+        if (!(e.type === 'tick' && t - lastTick < 0.12)) {
+          if (e.type === 'tick') lastTick = t;
+          const b = make(e.type, e.amt), s0 = Math.floor(t * SR);
+          for (let i = 0; i < b.length && s0 + i < out.length; i++) out[s0 + i] += b[i];
+        }
+      }
+      j++;
+    }
+    prev = tau;
+  }
+  for (let i = 0; i < out.length; i++) out[i] = Math.tanh(out[i] * gain * 1.2) / 1.2;
+  return out;
+}
+function wav(samples) {
+  const n = samples.length, b = new ArrayBuffer(44 + n * 2), v = new DataView(b);
+  const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, SR, true); v.setUint32(28, SR * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, clamp(Math.round(samples[i] * 32767), -32768, 32767), true);
+  return new Uint8Array(b);
+}
+
+SF.Sfx = { SR, make, events, mixTrack, wav, types: Object.keys(MAKERS) };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+/* Star Fleet replay viewer · flat "paper" renderer (same look as the Neon Hive paper viewer).
+ * Layout A: score board on top, the star map in the middle, player cards on both sides, the win curve at the bottom.
+ * Draws on any CanvasRenderingContext2D (browser canvas or @napi-rs/canvas in Node). Pure function of the view:
+ *   render(ctx, {tau, endTime, intro, introT, tps, zoom, panX, panY, hover, chartHover, recording, reveal, routes, labels}) */
+(function (root) {
+'use strict';
+const SF = root.SF || (typeof require !== 'undefined' ? require('./core.js') : null);
+const W = 1920, H = 1080, TWO_PI = Math.PI * 2;
+const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const easeOut = t => 1 - Math.pow(1 - t, 3);
+const lerp = (a, b, t) => a + (b - a) * t;
+const hex2rgb = h => { h = String(h).replace('#', ''); if (h.length === 3) h = h.split('').map(c => c + c).join(''); const n = parseInt(h, 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const css = (c, a) => a == null || a >= 1 ? 'rgb(' + (c[0] | 0) + ',' + (c[1] | 0) + ',' + (c[2] | 0) + ')' : 'rgba(' + (c[0] | 0) + ',' + (c[1] | 0) + ',' + (c[2] | 0) + ',' + (+Math.max(0, a)).toFixed(3) + ')';
+const fmt = n => { n = Math.round(n); if (n >= 100000) return Math.round(n / 1000) + 'k'; return n.toLocaleString('en-US'); };
+
+SF.PAPER_COLORS = ['#3F6A9E', '#B85C45', '#5E8B5A', '#9A6FB0', '#B58A3C', '#3E8A8A', '#9E5C7A', '#6B6B6B'];
+const PAPER = hex2rgb('#F0EBE1'), CARD = '#FAF7F1', INK = '#25231F', SOFT = '#857E72', RULE = '#DCD5C8', RED = '#A8473A';
+const INKC = hex2rgb('#25231F'), NEUT = hex2rgb('#E3DCCF'), NEUT_EDGE = hex2rgb('#ABA190'), SUN = hex2rgb('#EBD49A');
+const FONT = '"Inter","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC","Source Han Sans SC","WenQuanYi Zen Hei",system-ui,sans-serif';
+const F = (w, px) => w + ' ' + px + 'px ' + FONT;
+
+function rrect(x, X, Y, w, h, r) {
+  x.beginPath(); x.moveTo(X + r, Y); x.lineTo(X + w - r, Y); x.quadraticCurveTo(X + w, Y, X + w, Y + r); x.lineTo(X + w, Y + h - r);
+  x.quadraticCurveTo(X + w, Y + h, X + w - r, Y + h); x.lineTo(X + r, Y + h); x.quadraticCurveTo(X, Y + h, X, Y + h - r); x.lineTo(X, Y + r); x.quadraticCurveTo(X, Y, X + r, Y); x.closePath();
+}
+function card(x, X, Y, w, h) { x.fillStyle = CARD; rrect(x, X, Y, w, h, 14); x.fill(); x.strokeStyle = RULE; x.lineWidth = 1; x.stroke(); }
+function short(s, n) { s = String(s); let w = 0, out = ''; for (const ch of s) { w += ch.charCodeAt(0) > 255 ? 2 : 1; if (w > n) return out + '…'; out += ch; } return out; }
+function wrap(x, text, X, Y, w, lh, maxLines) {
+  const toks = String(text).match(/[A-Za-z0-9_.,:%\-+]+|\s+|[^\sA-Za-z0-9_.,:%\-+]/g) || [];
+  let line = '', y = Y, n = 1;
+  for (const tk of toks) {
+    if (line && x.measureText(line + tk).width > w && !/^[，。、：；！？）)\s]/.test(tk)) {
+      if (maxLines && n >= maxLines) { x.fillText(line.replace(/.$/, '…'), X, y); return y; }
+      x.fillText(line, X, y); line = tk.trim() ? tk : ''; y += lh; n++;
+    } else line += tk;
+  }
+  if (line) x.fillText(line, X, y); return y;
+}
+/** a little rng so effects look the same every time they are drawn */
+function hash(a) { a = (a ^ 61) ^ (a >>> 16); a = a + (a << 3); a = a ^ (a >>> 4); a = Math.imul(a, 0x27d4eb2d); a = a ^ (a >>> 15); return (a >>> 0) / 4294967296; }
+
+class Renderer {
+  constructor(m, opts) {
+    this.m = m; this.o = opts || {}; this.S = this.o.scale || 1; this.makeCanvas = this.o.makeCanvas;
+    const cols = (this.o.colors && this.o.colors.length ? this.o.colors : []).concat(SF.PAPER_COLORS);
+    this.rgb = []; for (let p = 0; p < Math.max(8, m.P); p++) this.rgb.push(hex2rgb(cols[p % cols.length]));
+    this.hex = this.rgb.map(c => css(c));
+    this.dark = this.rgb.map(c => css(mix(c, INKC, 0.35)));
+    const P = m.P, T = m.T, NP = m.NP;
+    this.layout = { map: { x: 400, y: 172, w: 1120, h: 712 }, chart: { x: 50, y: 890, w: 1820, h: 168 } };
+    // rotate the map so seat 0's home sits on the left (duel) or upper left (more players), then fit it into the map area
+    const h0 = m.planets[m.homes[0] != null ? m.homes[0] : 0];
+    const want = P <= 2 ? Math.PI : Math.PI * 0.75;
+    const base = want - (h0 ? Math.atan2(h0.y, h0.x) : 0), Lm = this.layout.map, pad = 50;
+    const fit = rot => { const c = Math.cos(rot), sn = Math.sin(rot); let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+      for (const q of m.planets) { const rx = q.x * c - q.y * sn, ry = q.x * sn + q.y * c; x0 = Math.min(x0, rx); x1 = Math.max(x1, rx); y0 = Math.min(y0, ry); y1 = Math.max(y1, ry); }
+      return { rot, s: Math.min((Lm.w - 2 * pad) / Math.max(1, x1 - x0), (Lm.h - 2 * pad) / Math.max(1, y1 - y0)), x0, x1, y0, y1 }; };
+    // turn the map a little (up to 50 degrees, home stays on its side) to use the wide map area best
+    let best = fit(base);
+    for (let d = -50; d <= 50; d += 2.5) { const f = fit(base + d * Math.PI / 180); if (f.s > best.s * 1.0005 + (Math.abs(d) > 1 ? 0.002 * best.s : 0)) best = f; }
+    this.rot = best.rot; this.s = best.s;
+    this.cx = Lm.x + Lm.w / 2 - this.s * (best.x0 + best.x1) / 2; this.cy = Lm.y + Lm.h / 2 + 4 + this.s * (best.y0 + best.y1) / 2;
+    // seat of each player card: by where the home starts on screen
+    this.slot = []; const used = new Set();
+    for (let p = 0; p < P; p++) {
+      const q = m.planets[m.homes[p]]; let sx = p === 0 ? -1 : 1, sy = -1;
+      if (q) { const [a, b] = this.toScreen(...SF.planetXY(q, 0), null); sx = a < this.cx ? -1 : 1; sy = b < this.cy ? -1 : 1; }
+      let k = P <= 2 ? (sx < 0 ? 0 : 1) : (sx < 0 ? (sy < 0 ? 0 : 1) : (sy < 0 ? 2 : 3));
+      if (used.has(k)) for (let j = 0; j < 4; j++) if (!used.has(j)) { k = j; break; }
+      used.add(k); this.slot[p] = k;
+    }
+    this.pr = m.planets.map(q => this.s * (q.radius || 2) * 1.5 + 5);
+    this.chokeFort = m.planets.map((q, i) => q.kind === 'fortress' && !!(m.choke && m.choke[i]));
+    // derived per-turn series
+    this.adv = new Float32Array((T + 1) * P);
+    for (let k = 0; k <= T; k++) { const a = this.advOf(Array.from({ length: P }, (_, p) => m.score[k * P + p])); for (let p = 0; p < P; p++) this.adv[k * P + p] = a[p]; }
+    this.fleetsByStart = m.fleets.slice().sort((a, b) => a.t0 - b.t0);
+    this.maxFleetSpan = Math.max(1, ...m.fleets.map(f => f.t1 - f.t0));
+    this.landByTurn = new Map(); for (const L of m.landings) if (L.contested) { if (!this.landByTurn.has(L.k)) this.landByTurn.set(L.k, []); this.landByTurn.get(L.k).push(L); }
+    this.flyCount = new Int16Array((T + 1) * P);
+    for (const f of m.fleets) for (let k = f.t0 + 1; k < Math.min(T + 1, f.deadTurn); k++) this.flyCount[k * P + f.p]++;
+    this.kindCount = new Int16Array((T + 1) * P * 3);
+    const KI = { normal: 0, dock: 1, fortress: 2 };
+    for (let k = 0; k <= T; k++) for (let i = 0; i < NP; i++) { const o = m.owner[k * NP + i]; if (o >= 0) this.kindCount[(k * P + o) * 3 + (KI[m.planets[i].kind] || 0)]++; }
+    this.battleCount = new Int16Array(T + 1); { let c = 0, j = 0; const bs = m.battles; for (let k = 0; k <= T; k++) { while (j < bs.length && bs[j].k <= k) { c++; j++; } this.battleCount[k] = c; } }
+    this.bigFleet = new Int16Array(T + 1); for (const f of m.fleets) for (let k = f.t0 + 1; k < Math.min(T + 1, f.deadTurn); k++) this.bigFleet[k] = Math.max(this.bigFleet[k], f.n0);
+    this.noteCache = new Map();
+    this.marks = this.buildMarks();
+    if (this.makeCanvas) this.prepBackground();
+  }
+
+  /** players in the order the score board shows them (left to right) */
+  order() {
+    if (this._ord) return this._ord;
+    const P = this.m.P, rank = [0, 1, 2, 3];
+    return (this._ord = [...Array(P).keys()].sort((a, b) => (P <= 2 ? this.slot[a] - this.slot[b] : rank[this.slot[a]] - rank[this.slot[b]]) || a - b));
+  }
+  advOf(s) {
+    const tot = s.reduce((a, b) => a + b, 0) || 1;
+    if (s.length === 2) { const p = 0.5 + 0.5 * Math.tanh(5 * (s[0] - s[1]) / tot); return [p, 1 - p]; }
+    return s.map(v => v / tot);
+  }
+
+  prepBackground() {
+    const S = this.S, cv = this.makeCanvas(W * S, H * S), x = cv.getContext('2d');
+    x.setTransform(S, 0, 0, S, 0, 0);
+    x.fillStyle = css(PAPER); x.fillRect(0, 0, W, H);
+    x.strokeStyle = 'rgba(120,105,80,0.06)'; x.lineWidth = 1;
+    for (let g = 0; g <= W; g += 48) { x.beginPath(); x.moveTo(g + 0.5, 0); x.lineTo(g + 0.5, H); x.stroke(); }
+    for (let g = 0; g <= H; g += 48) { x.beginPath(); x.moveTo(0, g + 0.5); x.lineTo(W, g + 0.5); x.stroke(); }
+    this.bg = cv;
+  }
+
+  /* ---------- geometry ---------- */
+  cam(view) { const z = view && view.zoom || 1; return { z, ox: this.cx + (view && view.panX || 0), oy: this.cy + (view && view.panY || 0) }; }
+  toScreen(wx, wy, view) {
+    const c = Math.cos(this.rot), s = Math.sin(this.rot), C = this.cam(view), k = this.s * C.z;
+    return [C.ox + k * (wx * c - wy * s), C.oy - k * (wx * s + wy * c)];
+  }
+  /** a lane's two ends in screen space, pulled back from the planets so fleets never sit on top of a planet's number */
+  laneEnds(a, b, view) {
+    const m = this.m, z = this.cam(view).z, [ax, ay] = this.toScreen(...SF.planetXY(m.planets[a]), view), [bx, by] = this.toScreen(...SF.planetXY(m.planets[b]), view);
+    const d = Math.hypot(bx - ax, by - ay) || 1, ux = (bx - ax) / d, uy = (by - ay) / d;
+    const ra = Math.min(d * 0.3, this.pr[a] * Math.sqrt(z) + 8), rb = Math.min(d * 0.3, this.pr[b] * Math.sqrt(z) + 8);
+    return [ax + ux * ra, ay + uy * ra, bx - ux * rb, by - uy * rb];
+  }
+  fleetScreen(f, tau, view) { const [sx, sy, ex, ey] = this.laneEnds(f.src, f.dst, view), u = clamp((tau - f.t0) / Math.max(1e-9, f.t1 - f.t0), 0, 1); return [sx + (ex - sx) * u, sy + (ey - sy) * u]; }
+  battleScreen(b, view) { if (b.la < 0 || b.lb < 0) return this.toScreen(b.x, b.y, view); const [sx, sy, ex, ey] = this.laneEnds(b.la, b.lb, view); return [sx + (ex - sx) * b.at, sy + (ey - sy) * b.at]; }
+  stateIndex(tau) { return clamp(Math.floor(tau + 1e-6), 0, this.m.T); }
+  frac(tau) { const k = clamp(Math.ceil(tau - 1e-9), 0, this.m.T); const kp = Math.max(0, k - 1); return { k, kp, f: k === 0 ? 1 : sstep(0.05, 0.9, tau - kp), raw: k === 0 ? 1 : clamp(tau - kp, 0, 1) }; }
+  statLerp(k, kp, f, p, j) { return lerp(this.m.statAt(kp, p, j), this.m.statAt(k, p, j), f); }
+  scoreLerp(k, kp, f, p) { const P = this.m.P; return lerp(this.m.score[kp * P + p], this.m.score[k * P + p], f); }
+  alive(p, k) { const e = this.m.eliminatedAt[p]; return e == null || e > k; }
+  ranks(k) {
+    const m = this.m, P = m.P;
+    if (k >= m.T && m.end && m.end.ranks) return m.end.ranks;
+    const s = []; for (let p = 0; p < P; p++) s.push([this.alive(p, k) ? m.score[k * P + p] : -1 - (m.eliminatedAt[p] || 0) * 1e-3, p]);
+    s.sort((a, b) => b[0] - a[0]); const r = new Array(P); s.forEach(([v, p], i) => { r[p] = i > 0 && v === s[i - 1][0] ? r[s[i - 1][1]] : i + 1; }); return r;
+  }
+  /** owner colour of planet i at tau, fading through paper when it changes hands at the end of a turn */
+  planetFill(i, tau) {
+    const m = this.m, NP = m.NP, { k, kp, raw } = this.frac(tau);
+    const a = m.owner[kp * NP + i], b = m.owner[k * NP + i];
+    const col = o => o >= 0 ? this.rgb[o] : NEUT;
+    if (a === b) return { rgb: col(b), owner: b };
+    const u = sstep(0.82, 1.0, raw);
+    return { rgb: u < 0.5 ? mix(col(a), PAPER, u * 2) : mix(PAPER, col(b), u * 2 - 1), owner: u < 0.5 ? a : b };
+  }
+  planetShips(i, tau) {
+    const m = this.m, NP = m.NP, { k, kp, raw } = this.frac(tau);
+    if (k === 0) return m.ships[i];
+    const out = m.launchOut[k * NP + i], s0 = m.ships[kp * NP + i] - out * sstep(0, 0.08, raw), s1 = m.ships[k * NP + i];
+    return lerp(s0, s1, sstep(0.8, 1.0, raw));
+  }
+  aliveFleets(tau) {
+    const out = [], arr = this.fleetsByStart, lo = tau - this.maxFleetSpan - 1;
+    for (let j = arr.length - 1; j >= 0; j--) { const f = arr[j]; if (f.t0 > tau) continue; if (f.t0 < lo) break; if (tau < f.end) out.push(f); }
+    return out;
+  }
+  effDur(view) { const tps = view && view.tps || 4; return clamp(0.55 * tps, 1.2, 3.2); }
+  /** keep floating labels from piling on each other: returns a free y (moving up), or null */
+  place(X, Y, w, h) {
+    const L = this.lab || (this.lab = []);
+    for (let t = 0; t < 20; t++) {
+      const y = t < 9 ? Y - t * (h / 2 + 3) : Y + (t - 8) * (h / 2 + 3); let hit = false;
+      const M = this.layout.map; if (y - h / 2 < M.y - 4 || y + h / 2 > M.y + M.h) continue;
+      for (const r of L) if (Math.abs(r[0] - X) < (r[2] + w) / 2 + 2 && Math.abs(r[1] - y) < (r[3] + h) / 2 + 1) { hit = true; break; }
+      if (!hit) { L.push([X, y, w, h]); return y; }
+    }
+    return null;
+  }
+
+  /* ---------- main ---------- */
+  render(ctx, view) {
+    const m = this.m, S = this.S, tau = clamp(view.tau, 0, m.T);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    if (this.bg) ctx.drawImage(this.bg, 0, 0); else { ctx.fillStyle = css(PAPER); ctx.fillRect(0, 0, W * S, H * S); }
+    ctx.setTransform(S, 0, 0, S, 0, 0);
+    ctx.textBaseline = 'alphabetic'; ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+    this.drawMap(ctx, tau, view);
+    this.drawHUD(ctx, tau, view);
+    if (view.endTime != null && view.endTime >= 0 && tau >= m.T - 1e-6) this.drawVictory(ctx, view.endTime);
+    if (view.intro > 0) this.drawIntro(ctx, view.intro, view.introT || 0);
+    ctx.restore();
+  }
+
+  drawMap(x, tau, view) {
+    const m = this.m, L = this.layout.map, C = this.cam(view), z = C.z;
+    x.save();
+    x.beginPath(); x.rect(L.x - 20, L.y - 6, L.w + 40, L.h + 4); x.clip();
+    this.lab = [];
+    const fleets = this.aliveFleets(tau);
+    const pos = m.planets.map(q => this.toScreen(...SF.planetXY(q, tau), view));
+    this.pos = pos;
+    // planets count as taken space, so floating labels go around them
+    for (let i = 0; i < m.NP; i++) { const r = this.pr[i] * Math.sqrt(C.z) + 4; this.lab.push([pos[i][0], pos[i][1], 2 * r, 2 * r]); }
+    // the lane network under everything, then the lanes fleets are on
+    this.drawLanes(x, tau, view, pos);
+    if (view.routes !== false) this.drawRoutes(x, fleets, tau, view);
+    this.drawThreats(x, fleets, tau, view);
+    for (let i = 0; i < m.NP; i++) this.drawPlanet(x, i, pos[i][0], pos[i][1], tau, view);
+    this.drawDecay(x, tau, view, pos);
+    this.drawLandings(x, tau, view, pos);
+    // fleets on top
+    this.fleetDraw = [];
+    for (const f of fleets) this.drawFleet(x, f, tau, view);
+    this.drawBattles(x, tau, view);
+    if (view.labels !== false) for (const d of this.fleetDraw) this.drawFleetLabel(x, d);
+    if (view.hover && view.hover.kind) this.drawHover(x, view.hover, tau, view);
+    x.restore();
+    this.drawMapLegend(x, tau, view);
+  }
+
+  /** lanes: thin grey when neutral, the owner's colour inside one player's territory, two colours with an ink bar where two players meet (the front) */
+  drawLanes(x, tau, view, pos) {
+    const m = this.m, z = this.cam(view).z;
+    const own = m.planets.map((q, i) => this.planetFill(i, tau));
+    const gar = m.planets.map((q, i) => this.planetShips(i, tau));
+    x.lineCap = 'round';
+    const front = [];
+    for (let j = 0; j < m.lanes.length; j++) {
+      const l = m.lanes[j], [ax, ay] = pos[l.a], [bx, by] = pos[l.b], d = Math.hypot(bx - ax, by - ay) || 1;
+      const ux = (bx - ax) / d, uy = (by - ay) / d, ra = this.pr[l.a] * Math.sqrt(z) + 2, rb = this.pr[l.b] * Math.sqrt(z) + 2;
+      const sx = ax + ux * ra, sy = ay + uy * ra, ex = bx - ux * rb, ey = by - uy * rb, mx = (sx + ex) / 2, my = (sy + ey) / 2;
+      const oa = own[l.a].owner, ob = own[l.b].owner;
+      const half = (X0, Y0, X1, Y1, o, w, a) => { x.strokeStyle = o >= 0 ? css(own[o === oa ? l.a : l.b].rgb, a) : 'rgba(120,105,80,0.42)'; x.lineWidth = w; x.beginPath(); x.moveTo(X0, Y0); x.lineTo(X1, Y1); x.stroke(); };
+      if (oa < 0 && ob < 0) { x.strokeStyle = 'rgba(120,105,80,0.40)'; x.lineWidth = 2; x.beginPath(); x.moveTo(sx, sy); x.lineTo(ex, ey); x.stroke(); }
+      else if (oa === ob) { x.strokeStyle = css(own[l.a].rgb, 0.5); x.lineWidth = 3.2; x.beginPath(); x.moveTo(sx, sy); x.lineTo(ex, ey); x.stroke(); }
+      else {
+        const fr = oa >= 0 && ob >= 0;
+        half(sx, sy, mx, my, oa, oa >= 0 ? (fr ? 4.2 : 3.2) : 2, oa >= 0 ? (fr ? 0.85 : 0.5) : 0.4);
+        half(mx, my, ex, ey, ob, ob >= 0 ? (fr ? 4.2 : 3.2) : 2, ob >= 0 ? (fr ? 0.85 : 0.5) : 0.4);
+        if (fr) front.push([mx, my, ux, uy, Math.min(gar[l.a], gar[l.b])]);
+      }
+    }
+    // front ticks: an ink bar across the lane; a double bar where both sides have big stacks facing each other
+    for (const [mx, my, ux, uy, g] of front) {
+      const nx = -uy, ny = ux, L = 8;
+      x.strokeStyle = INK; x.lineWidth = 2.6;
+      const bars = g >= 150 ? [-3.2, 3.2] : [0];
+      for (const o of bars) { x.beginPath(); x.moveTo(mx + ux * o - nx * L, my + uy * o - ny * L); x.lineTo(mx + ux * o + nx * L, my + uy * o + ny * L); x.stroke(); }
+    }
+    x.lineCap = 'butt';
+  }
+
+  drawPlanet(x, i, X, Y, tau, view) {
+    const m = this.m, q = m.planets[i], z = this.cam(view).z, r = this.pr[i] * Math.sqrt(z);
+    const { rgb, owner } = this.planetFill(i, tau);
+    const edge = owner >= 0 ? mix(rgb, INKC, 0.38) : NEUT_EDGE;
+    // home: dashed ring in the original owner's colour
+    if (q.home_of >= 0) {
+      x.save(); x.setLineDash([4, 4]); x.strokeStyle = css(this.rgb[q.home_of], 0.85); x.lineWidth = 2;
+      x.beginPath(); x.arc(X, Y, r + (this.chokeFort[i] ? 16 : q.kind === 'fortress' ? 11 : 7), 0, TWO_PI); x.stroke(); x.restore();
+    }
+    if (q.kind === 'dock') {
+      // gear teeth
+      x.fillStyle = css(edge); const nT = 8, rot = 0.2;
+      for (let j = 0; j < nT; j++) {
+        const a = rot + j * TWO_PI / nT; x.save(); x.translate(X + Math.cos(a) * (r + 1.5), Y + Math.sin(a) * (r + 1.5)); x.rotate(a);
+        x.fillRect(-2.5, -3.2, 5.5, 6.4); x.restore();
+      }
+    }
+    if (this.chokeFort[i]) {
+      // chokepoint fortress: a heavy ink wall with battlements, so the map's gates stand out whoever holds them
+      x.strokeStyle = INK; x.lineWidth = 4.5;
+      x.beginPath(); x.arc(X, Y, r + 5, 0, TWO_PI); x.stroke();
+      x.fillStyle = INK;
+      for (let j = 0; j < 8; j++) { const a = j * TWO_PI / 8 + Math.PI / 8; x.save(); x.translate(X + Math.cos(a) * (r + 8.5), Y + Math.sin(a) * (r + 8.5)); x.rotate(a); x.fillRect(-2, -4, 5.5, 8); x.restore(); }
+      x.strokeStyle = css(edge); x.lineWidth = 2; x.beginPath(); x.arc(X, Y, r + 1.5, 0, TWO_PI); x.stroke();
+    } else if (q.kind === 'fortress') {
+      x.strokeStyle = css(edge); x.lineWidth = 3.2;
+      x.beginPath(); x.arc(X, Y, r + 4.2, 0, TWO_PI); x.stroke();
+      // battlement notches
+      x.fillStyle = css(edge);
+      for (let j = 0; j < 6; j++) { const a = j * TWO_PI / 6 - Math.PI / 2; x.save(); x.translate(X + Math.cos(a) * (r + 6.4), Y + Math.sin(a) * (r + 6.4)); x.rotate(a); x.fillRect(-1.5, -3.5, 4, 7); x.restore(); }
+    }
+    x.fillStyle = css(rgb); x.beginPath(); x.arc(X, Y, r, 0, TWO_PI); x.fill();
+    x.strokeStyle = css(edge); x.lineWidth = 1.4; x.stroke();
+    // garrison number
+    const n = Math.round(this.planetShips(i, tau));
+    let fs = Math.round(clamp(r * 0.8, 11, 22)), txt = n >= 10000 ? Math.round(n / 1000) + 'k' : String(n);
+    x.font = F(700, fs); while (fs > 9 && x.measureText(txt).width > r * 1.86) { fs--; x.font = F(700, fs); }
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillStyle = owner >= 0 ? CARD : '#6E675B';
+    x.fillText(txt, X, Y + 0.5);
+    // garrison cap reached: a small bar under the planet
+    const dn = tau > 0 && owner >= 0 ? this.decayOn(i, this.decayTurnAt(tau)) : 0;
+    if (dn > 0) { /* the leak and its '−n' are drawn by drawDecay */ }
+    else if (n >= (q.cap || 1e9) && owner >= 0) { x.fillStyle = css(edge); x.font = F(700, 10); x.fillText('满', X + r + 7, Y - r + 2); }
+    x.textBaseline = 'alphabetic';
+  }
+
+  /** ships lost to over-cap decay on planet i in turn k (0 if none) */
+  decayOn(i, k) { const a = this.m.decayByTurn && this.m.decayByTurn[k]; if (!a) return 0; for (const d of a) if (d.planet === i) return d.n; return 0; }
+  /** the turn whose decay is showing at time tau: turn k plays out over (k-1, k] */
+  decayTurnAt(tau) { return clamp(Math.ceil(tau - 1e-9), 1, this.m.T); }
+  /** over-cap decay: faded little ships drifting off the planet and thinning out, more of them the more it loses. Calm, no flashing. */
+  drawDecay(x, tau, view, pos) {
+    const m = this.m; if (!m.decayByTurn || tau <= 0) return;
+    const k = this.decayTurnAt(tau), arr = m.decayByTurn[k]; if (!arr) return;
+    const z = this.cam(view).z, e = tau - (k - 1);
+    for (const d of arr) {
+      const i = d.planet, o = d.p; if (o < 0) continue;
+      const [X, Y] = pos[i], r = this.pr[i] * Math.sqrt(z);
+      // fade in when the decay starts and out when it stops, so a run of decaying turns reads as one steady leak
+      let a = 1; if (!this.decayOn(i, k - 1)) a *= sstep(0, 0.25, e); if (k >= m.T || !this.decayOn(i, k + 1)) a *= 1 - sstep(0.75, 1, e);
+      if (a <= 0.01) continue;
+      const dir = this.leakDir(i);
+      const c = this.rgb[o], cnt = clamp(Math.round(d.n / 2), 3, 12), reach = (26 + Math.min(26, d.n)) * Math.sqrt(z);
+      for (let j = 0; j < cnt; j++) {
+        const ph = (tau * 0.22 + j / cnt) % 1;
+        const ang = dir + 0.42 * Math.sin(j * 2.39 + i), rr = r + 5 + ph * reach;
+        const px = X + Math.cos(ang) * rr, py = Y + Math.sin(ang) * rr;
+        x.save(); x.translate(px, py); x.rotate(ang); x.globalAlpha = a * Math.pow(1 - ph, 0.6) * sstep(0, 0.06, ph);
+        x.fillStyle = css(mix(c, NEUT_EDGE, sstep(0.2, 0.9, ph))); const sz = 1.25 - 0.45 * ph;
+        x.beginPath(); x.moveTo(4.6 * sz, 0); x.lineTo(-3.4 * sz, -2.9 * sz); x.lineTo(-2 * sz, 0); x.lineTo(-3.4 * sz, 2.9 * sz); x.closePath(); x.fill(); x.restore();
+      }
+      // '−n' at the end of the leak
+      const tx = X + Math.cos(dir) * (r + reach + 14), ty = Y + Math.sin(dir) * (r + reach + 14);
+      x.font = F(700, 12); const tw = x.measureText('−' + d.n).width + 4; let free = true;
+      for (const b of this.lab) if (Math.abs(b[0] - tx) < (b[2] + tw) / 2 && Math.abs(b[1] - ty) < (b[3] + 14) / 2) { free = false; break; }
+      if (free) {
+        this.lab.push([tx, ty, tw, 14]);
+        x.globalAlpha = a; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = css(mix(c, INKC, 0.45));
+        x.fillText('−' + d.n, tx, ty); x.textBaseline = 'alphabetic';
+      }
+      x.globalAlpha = 1;
+    }
+  }
+  /** the direction with the widest gap between a planet's lanes, so leaking ships never look like a fleet on a lane */
+  leakDir(i) {
+    const c = this.leakCache || (this.leakCache = {}); if (c[i] != null) return c[i];
+    const m = this.m, q = m.planets[i], P0 = this.pos[i];
+    const angs = m.adj[i].map(([j]) => { const P1 = this.pos[j]; return Math.atan2(P1[1] - P0[1], P1[0] - P0[0]); }).sort((a, b) => a - b);
+    let best = -Math.PI / 2;
+    if (angs.length) { let gap = -1; for (let t = 0; t < angs.length; t++) { const a0 = angs[t], a1 = t + 1 < angs.length ? angs[t + 1] : angs[0] + TWO_PI; if (a1 - a0 > gap) { gap = a1 - a0; best = (a0 + a1) / 2; } } }
+    return (c[i] = best);
+  }
+
+  drawRoutes(x, fleets, tau, view) {
+    for (const f of fleets) {
+      const a = sstep(f.t0, f.t0 + 0.25, tau);
+      const [px, py] = this.fleetScreen(f, tau, view), [tx, ty] = this.laneEnds(f.src, f.dst, view).slice(2);
+      // the road ahead: dashed
+      x.strokeStyle = css(this.rgb[f.p], 0.7 * a); x.lineWidth = 2.4; x.setLineDash([5, 6]);
+      x.beginPath(); x.moveTo(px, py); x.lineTo(tx, ty); x.stroke(); x.setLineDash([]);
+      // the last stretch behind: a short solid streak (longer streak = faster fleet)
+      const [bx, by] = this.fleetScreen(f, Math.max(f.t0, tau - 1.2), view);
+      const g = x.createLinearGradient ? x.createLinearGradient(bx, by, px, py) : null;
+      if (g) { g.addColorStop(0, css(this.rgb[f.p], 0)); g.addColorStop(1, css(this.rgb[f.p], 0.55 * a)); x.strokeStyle = g; } else x.strokeStyle = css(this.rgb[f.p], 0.4 * a);
+      x.lineWidth = 2.4; x.lineCap = 'round'; x.beginPath(); x.moveTo(bx, by); x.lineTo(px, py); x.stroke(); x.lineCap = 'butt';
+    }
+  }
+
+  /** hostile fleets due within a few turns: corner brackets around the target in the attacker's colour */
+  drawThreats(x, fleets, tau, view) {
+    const m = this.m, NP = m.NP, z = this.cam(view).z, ks = this.stateIndex(tau);
+    const inc = new Map();
+    for (const f of fleets) {
+      if (f.endKind === 'battle' && f.end < f.t1) { if (f.end - tau > 0) { /* still flying, may be caught later */ } }
+      const own = m.owner[ks * NP + f.dst]; if (own === f.p) continue;
+      const eta = f.t1 - tau; if (eta > 4) continue;
+      const n = SF.fleetShipsAt(f, tau);
+      const e = inc.get(f.dst) || { by: new Map(), eta: 9, tot: 0 }; e.by.set(f.p, (e.by.get(f.p) || 0) + n); e.eta = Math.min(e.eta, eta); e.tot += n; inc.set(f.dst, e);
+    }
+    for (const [i, e] of inc) {
+      const q = m.planets[i], [X, Y] = this.toScreen(...SF.planetXY(q, tau), view), r = this.pr[i] * Math.sqrt(z) + (this.chokeFort[i] ? 19 : q.kind === 'fortress' ? 15 : q.home_of >= 0 ? 12 : 9);
+      let best = -1, bn = -1; for (const [p, n] of e.by) if (n > bn) { bn = n; best = p; }
+      const a = 0.35 + 0.65 * sstep(4, 0.5, e.eta);
+      x.strokeStyle = css(this.rgb[best], a); x.lineWidth = 2.2;
+      const L = 7;
+      for (let j = 0; j < 4; j++) {
+        const sx = j % 2 ? 1 : -1, sy = j < 2 ? -1 : 1, cx = X + sx * r, cy = Y + sy * r;
+        x.beginPath(); x.moveTo(cx - sx * L, cy); x.lineTo(cx, cy); x.lineTo(cx, cy - sy * L); x.stroke();
+      }
+      if (e.by.size > 1) { // several attackers: a second, smaller bracket in the next colour
+        let p2 = -1, n2 = -1; for (const [p, n] of e.by) if (p !== best && n > n2) { n2 = n; p2 = p; }
+        x.strokeStyle = css(this.rgb[p2], a); const r2 = r - 4;
+        for (let j = 0; j < 4; j++) { const sx = j % 2 ? 1 : -1, sy = j < 2 ? -1 : 1, cx = X + sx * r2, cy = Y + sy * r2; x.beginPath(); x.moveTo(cx - sx * 4, cy); x.lineTo(cx, cy); x.lineTo(cx, cy - sy * 4); x.stroke(); }
+      }
+    }
+  }
+
+  /** a fleet: a little arrow-shaped flock of triangles, more triangles for more ships */
+  drawFleet(x, f, tau, view) {
+    const n = SF.fleetShipsAt(f, tau); if (n <= 0) return;
+    const [X, Y] = this.fleetScreen(f, tau, view), [sx0, sy0, tx, ty] = this.laneEnds(f.src, f.dst, view);
+    let ang = Math.atan2(ty - sy0, tx - sx0); if (!isFinite(ang)) ang = 0;
+    const z = this.cam(view).z, k = clamp(Math.ceil(Math.sqrt(n) * 1.2), 1, 14);
+    const appear = sstep(f.t0, f.t0 + 0.3, tau);
+    const sz = (6.2 + Math.min(2, n / 40)) * Math.min(1.6, Math.sqrt(z)), gap = sz * 1.45;
+    x.save(); x.translate(X, Y); x.rotate(ang); x.globalAlpha = appear;
+    const fill = this.hex[f.p], edge = this.dark[f.p];
+    for (let j = 0; j < k; j++) {
+      let bx = 0, by = 0;
+      if (j > 0) { const row = Math.ceil(j / 2), side = j % 2 ? -1 : 1; bx = -row * gap; by = side * row * gap * 0.62; }
+      x.beginPath(); x.moveTo(bx + sz, by); x.lineTo(bx - sz * 0.75, by - sz * 0.62); x.lineTo(bx - sz * 0.45, by); x.lineTo(bx - sz * 0.75, by + sz * 0.62); x.closePath();
+      x.fillStyle = fill; x.fill(); x.strokeStyle = edge; x.lineWidth = 0.9; x.stroke();
+    }
+    x.restore();
+    const rows = Math.ceil((k - 1) / 2);
+    this.fleetDraw.push({ f, n, X, Y, ang, a: appear, back: rows * gap, wing: rows * gap * 0.62 + sz });
+  }
+  drawFleetLabel(x, d) {
+    if (d.a < 0.2) return;
+    // put the number beside the flock, on the side away from the travel direction's normal pointing up
+    let nx = -Math.sin(d.ang), ny = Math.cos(d.ang); if (ny < 0) { nx = -nx; ny = -ny; }
+    const cx = d.X - Math.cos(d.ang) * d.back * 0.5, cy = d.Y - Math.sin(d.ang) * d.back * 0.5;
+    const off = d.wing + 9, tx = cx + nx * off, ty = cy + ny * off;
+    if (this.lab) for (const r of this.lab) if (Math.abs(r[0] - tx) < r[2] / 2 + 8 && Math.abs(r[1] - ty) < r[3] / 2 + 7) return;
+    x.globalAlpha = d.a; x.font = F(700, 12); x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.lineWidth = 3; x.strokeStyle = 'rgba(240,235,225,0.9)'; x.strokeText(String(d.n), tx, ty);
+    x.fillStyle = this.dark[d.f.p]; x.fillText(String(d.n), tx, ty);
+    x.globalAlpha = 1; x.textBaseline = 'alphabetic';
+  }
+
+  /** space encounters: two flocks collide, a burst ring, debris flying apart, the losses floating up */
+  drawBattles(x, tau, view) {
+    const m = this.m, D = this.effDur(view), z = this.cam(view).z;
+    for (let j = 0; j < m.battles.length; j++) {
+      const b = m.battles[j], e = tau - b.tau;
+      if (e < -0.35 || e > D * 1.3) continue;
+      const [X, Y] = this.battleScreen(b, view), big = clamp(Math.sqrt(b.d) / 4.2, 0.4, 1.2) * Math.sqrt(z);
+      if (e < 0) { // the moment before: a thin ring tightening onto the meeting point
+        const u = 1 + e / 0.35; x.strokeStyle = css(INKC, 0.35 * u); x.lineWidth = 1.2; x.beginPath(); x.arc(X, Y, 30 * big * (1.6 - u), 0, TWO_PI); x.stroke(); continue;
+      }
+      const u = clamp(e / D, 0, 1);
+      // the lane they met on: a thick ink stroke along it, both ways from the meeting point, fading
+      const pa = this.pos && this.pos[b.la], pb = this.pos && this.pos[b.lb];
+      let lx = 1, lyy = 0;
+      if (pa && pb) { const dd = Math.hypot(pb[0] - pa[0], pb[1] - pa[1]) || 1; lx = (pb[0] - pa[0]) / dd; lyy = (pb[1] - pa[1]) / dd;
+        const len = Math.min(dd * 0.45, 70 * big + 20);
+        x.strokeStyle = css(INKC, 0.75 * (1 - sstep(0.15, 0.9, u))); x.lineWidth = 7 * big * (1 - u * 0.5); x.lineCap = 'round';
+        x.beginPath(); x.moveTo(X - lx * len, Y - lyy * len); x.lineTo(X + lx * len, Y + lyy * len); x.stroke(); x.lineCap = 'butt'; }
+      // flat filled disc that fades (no flash): paper-coloured centre, ink ring
+      x.fillStyle = css(mix(PAPER, INKC, 0.08), 0.9 * (1 - sstep(0.2, 1, u))); x.beginPath(); x.arc(X, Y, (10 + 26 * easeOut(u)) * big, 0, TWO_PI); x.fill();
+      x.strokeStyle = css(INKC, 0.85 * (1 - u)); x.lineWidth = 3.2 * (1 - u) + 0.6; x.beginPath(); x.arc(X, Y, (12 + 40 * easeOut(u)) * big, 0, TWO_PI); x.stroke();
+      // star burst: short ink spikes
+      x.strokeStyle = css(INKC, 0.9 * (1 - sstep(0, 0.55, u))); x.lineWidth = 2.4; x.lineCap = 'round';
+      for (let s = 0; s < 10; s++) { const a = s * TWO_PI / 10 + hash(j * 31 + s) * 0.4, r1 = (6 + 18 * easeOut(u)) * big, r2 = r1 + (10 + 10 * hash(j * 7 + s)) * big * (1 - u * 0.6); x.beginPath(); x.moveTo(X + Math.cos(a) * r1, Y + Math.sin(a) * r1); x.lineTo(X + Math.cos(a) * r2, Y + Math.sin(a) * r2); x.stroke(); }
+      x.lineCap = 'butt';
+      // debris: little triangles of both colours spinning away
+      // each side's wreckage flies back the way it came, along the lane
+      const back = f => { if (!f || !this.pos) return null; const s0 = this.pos[f.src], d0 = this.pos[f.dst]; return Math.atan2(s0[1] - d0[1], s0[0] - d0[0]); };
+      const sides = [[b.pa, b.na, back(b.fa)], [b.pb, b.nb, back(b.fb)]];
+      for (let s = 0; s < 2; s++) {
+        const [p, n, ba] = sides[s]; if (p < 0) continue;
+        const cnt = clamp(Math.round(Math.min(n, b.d) * 0.9) + 2, 3, 12);
+        for (let q = 0; q < cnt; q++) {
+          const h1 = hash(j * 97 + s * 13 + q), h2 = hash(j * 53 + s * 29 + q * 3);
+          const a = (ba != null ? ba : (s ? Math.PI : 0)) + (h1 - 0.5) * 1.5, d = (8 + 46 * h2) * easeOut(u) * big + 4;
+          const px = X + Math.cos(a) * d, py = Y + Math.sin(a) * d, sz = 4.2 * (1 - u * 0.5);
+          x.save(); x.translate(px, py); x.rotate(a + u * (h2 > 0.5 ? 5 : -5)); x.globalAlpha = 1 - sstep(0.45, 1, u);
+          x.beginPath(); x.moveTo(sz, 0); x.lineTo(-sz * 0.7, -sz * 0.6); x.lineTo(-sz * 0.7, sz * 0.6); x.closePath(); x.fillStyle = this.hex[p]; x.fill(); x.restore();
+        }
+      }
+      x.globalAlpha = 1;
+      // the score of the clash, floating up
+      const la = (1 - sstep(0.8, 1.25, e / D)) * sstep(0, 0.12, u);
+      let ly = Y - 30 * big - 14;
+      x.font = F(800, 16);
+      const t1 = String(b.na), t2 = String(b.nb), w1 = x.measureText(t1).width, w2 = x.measureText(t2).width, wm = 14, tw = w1 + w2 + wm + 20;
+      if (la > 0.02) ly = this.place(X, ly - 8, tw, 44); else ly = null;
+      if (ly != null) {
+        ly += 8;
+        x.globalAlpha = la; x.textBaseline = 'middle';
+        if (Math.abs(ly - (Y - 30 * big - 14)) > 24) { // the label had to move away: a thin leader line back to the clash
+          x.strokeStyle = css(INKC, 0.55); x.lineWidth = 1.2; x.beginPath(); x.moveTo(X, ly + (ly < Y ? 13 : -13)); x.lineTo(X, Y + (ly < Y ? -12 : 12) * big); x.stroke(); }
+        x.fillStyle = CARD; rrect(x, X - tw / 2, ly - 13, tw, 26, 13); x.fill(); x.strokeStyle = INK; x.lineWidth = 1.2; x.stroke();
+        x.textAlign = 'left'; x.fillStyle = b.pa >= 0 ? this.hex[b.pa] : INK; x.fillText(t1, X - tw / 2 + 10, ly + 1);
+        x.fillStyle = SOFT; x.font = F(600, 12); x.textAlign = 'center'; x.fillText('✕', X - tw / 2 + 10 + w1 + wm / 2, ly + 1);
+        x.font = F(800, 16); x.textAlign = 'left'; x.fillStyle = b.pb >= 0 ? this.hex[b.pb] : INK; x.fillText(t2, X - tw / 2 + 10 + w1 + wm, ly + 1);
+        x.font = F(700, 11); x.fillStyle = INK; x.textAlign = 'center'; x.fillText('遭遇战', X, ly - 22);
+        x.globalAlpha = 1; x.textBaseline = 'alphabetic';
+      }
+    }
+  }
+
+  /** landings on someone else's planet: the attacker's ring hits the planet; a capture gets a bold ripple and a tag */
+  drawLandings(x, tau, view, pos) {
+    const m = this.m, D = this.effDur(view), z = this.cam(view).z;
+    const k0 = Math.floor(tau - D * 1.3) - 1, k1 = Math.ceil(tau) + 1;
+    for (let k = Math.max(1, k0); k <= Math.min(m.T, k1); k++) {
+      const arr = this.landByTurn.get(k); if (!arr) continue;
+      for (const L of arr) {
+        const e = tau - (k - 0.1); if (e < 0 || e > D * 1.3) continue;
+        const u = clamp(e / D, 0, 1), i = L.planet, q = m.planets[i];
+        const [X, Y] = this.toScreen(...SF.planetXY(q, tau), view), r = this.pr[i] * Math.sqrt(z);
+        let att = -1, an = 0; for (const [p, n] of L.sides) if (p !== L.prevOwner && p >= 0 && n > an) { an = n; att = p; }
+        if (att < 0) continue;
+        const enemy = L.prevOwner >= 0;
+        if (L.captured) {
+          const w = L.winner >= 0 ? this.rgb[L.winner] : NEUT_EDGE;
+          x.strokeStyle = css(w, 0.95 * (1 - u)); x.lineWidth = (enemy ? 4.5 : 3) * (1 - u) + 0.8;
+          x.beginPath(); x.arc(X, Y, r + 4 + (enemy ? 34 : 22) * easeOut(u), 0, TWO_PI); x.stroke();
+          if (enemy) { x.lineWidth = 1.5; x.strokeStyle = css(w, 0.6 * (1 - u)); x.beginPath(); x.arc(X, Y, r + 4 + 18 * easeOut(u), 0, TWO_PI); x.stroke(); }
+          // tag
+          const la = (1 - sstep(0.7, 1.3, e / D)) * sstep(0, 0.1, u);
+          if (la > 0.02 && L.winner >= 0) {
+            const home = q.home_of >= 0 && q.home_of === L.prevOwner;
+            const txt = home ? '攻陷母星' : enemy ? '夺取' : '占领';
+            if (enemy || q.size >= 3 || q.kind !== 'normal') {
+              x.globalAlpha = la; x.font = F(home ? 800 : 700, home ? 15 : 12); const tw = x.measureText(txt).width + 14, th = home ? 24 : 20;
+              let ty = this.place(X, Y - r - 24 - (q.kind === 'fortress' ? 8 : 0), tw, th + 2); if (ty == null) { x.globalAlpha = 1; continue; }
+              x.fillStyle = this.hex[L.winner]; rrect(x, X - tw / 2, ty - th / 2, tw, th, th / 2); x.fill();
+              x.fillStyle = CARD; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(txt, X, ty + 0.5); x.textBaseline = 'alphabetic'; x.globalAlpha = 1;
+            }
+          }
+        } else {
+          // held: a shield arc in the defender's colour, the attacker's ring breaking on it
+          const d = L.prevOwner >= 0 ? this.rgb[L.prevOwner] : NEUT_EDGE;
+          x.strokeStyle = css(this.rgb[att], 0.8 * (1 - u)); x.lineWidth = 2;
+          x.beginPath(); x.arc(X, Y, r + 4 + 16 * easeOut(u), 0, TWO_PI); x.stroke();
+          x.strokeStyle = css(d, 0.9 * (1 - u)); x.lineWidth = 3.5;
+          x.beginPath(); x.arc(X, Y, r + 5, -Math.PI * 0.85, -Math.PI * 0.15); x.stroke();
+          x.beginPath(); x.arc(X, Y, r + 5, Math.PI * 0.15, Math.PI * 0.85); x.stroke();
+        }
+      }
+    }
+  }
+
+  drawHover(x, hv, tau, view) {
+    if (hv.kind === 'planet' && this.pos) {
+      const [X, Y] = this.pos[hv.i], r = this.pr[hv.i] * Math.sqrt(this.cam(view).z) + 13;
+      x.strokeStyle = INK; x.lineWidth = 1.2; x.setLineDash([3, 3]); x.beginPath(); x.arc(X, Y, r, 0, TWO_PI); x.stroke(); x.setLineDash([]);
+    }
+  }
+
+  /** hit test in screen space: {kind:'planet', i} or {kind:'fleet', f} or null */
+  pick(px, py, tau, view) {
+    const m = this.m; let best = null, bd = 1e9;
+    for (const f of this.aliveFleets(tau)) { if (tau < f.t0 + 0.15) continue; const [X, Y] = this.fleetScreen(f, tau, view), d = Math.hypot(px - X, py - Y); if (d < 11 && d < bd) { bd = d; best = { kind: 'fleet', f }; } }
+    if (best) return best;
+    for (let i = 0; i < m.NP; i++) { const [X, Y] = this.toScreen(...SF.planetXY(m.planets[i], tau), view), d = Math.hypot(px - X, py - Y), r = this.pr[i] * Math.sqrt(this.cam(view).z) + 6; if (d < r && d < bd) { bd = d; best = { kind: 'planet', i }; } }
+    if (best) return best;
+    for (const f of this.aliveFleets(tau)) { const [X, Y] = this.fleetScreen(f, tau, view), d = Math.hypot(px - X, py - Y); if (d < 16 && d < bd) { bd = d; best = { kind: 'fleet', f }; } }
+    return best;
+  }
+  info(hv, tau) {
+    const m = this.m, ks = this.stateIndex(tau);
+    if (hv.kind === 'planet') {
+      const q = m.planets[hv.i], o = m.owner[ks * m.NP + hv.i];
+      return { title: SF.SIZE_NAME[q.size] + SF.KIND_NAME[q.kind] + ' #' + hv.i + (q.home_of >= 0 ? ' · ' + m.names[q.home_of] + ' 的母星' : ''), owner: o,
+        lines: [(o >= 0 ? m.names[o] : '中立') + ' · 驻军 ' + Math.round(this.planetShips(hv.i, tau)) + ' / 上限 ' + q.cap, '产能 ' + q.prod + ' 船/回合 · 防御 ×' + q.defense, '航道 ' + m.adj[hv.i].length + ' 条，通往 ' + m.adj[hv.i].map(([j]) => '#' + j).join(' ')]
+          .concat(this.chokeFort[hv.i] ? ['咽喉要塞：很多条最短路都要经过这里'] : m.choke[hv.i] ? ['咽喉：很多条最短路都要经过这里'] : [])
+          .concat((() => { const dn = tau > 0 ? this.decayOn(hv.i, this.decayTurnAt(tau)) : 0; return dn > 0 ? ['超过上限：这回合流失 ' + dn + ' 艘（超出部分每回合流失' + (m.decayRate ? Math.round(m.decayRate * 100) + '%' : '') + '）'] : []; })()) };
+    }
+    const f = hv.f, n = SF.fleetShipsAt(f, tau), ll = Math.hypot(f.x1 - f.x0, f.y1 - f.y0), sp = ll / Math.max(1, f.t1 - f.t0);
+    const dq = m.planets[f.dst];
+    return { title: m.names[f.p] + ' 的舰队 · ' + n + ' 艘', owner: f.p,
+      lines: ['沿航道 #' + f.src + ' → ' + SF.SIZE_NAME[dq.size] + SF.KIND_NAME[dq.kind] + ' #' + f.dst + ' · 第 ' + f.t1 + ' 回合到达', '航道长 ' + ll.toFixed(1) + ' · 速度 ' + sp.toFixed(1) + ' / 回合' + (f.endKind === 'battle' ? ' · 会在航道上撞上敌舰' : '')] };
+  }
+
+  drawMapLegend(x, tau, view) {
+    const L = this.layout.map;
+    // bottom left: planet kinds
+    const X0 = L.x + 6, Y0 = L.y + L.h - 116 - (this.m.hasDecay ? 21 : 0);
+    x.font = F(600, 12); x.fillStyle = SOFT; x.textAlign = 'left'; x.fillText('行星', X0, Y0);
+    const items = [['normal', '普通星'], ['dock', '船坞星 · 产能 ×1.5'], ['fortress', '要塞星 · 防御 ×1.5'], ['choke', '咽喉要塞 · 必经之路上的要塞'], ['home', '母星（虚线圈）']].concat(this.m.hasDecay ? [['decay', '超额流失：屯船超过上限，每回合流失一成']] : []);
+    items.forEach(([k, t], j) => {
+      const X = X0 + 12, Y = Y0 + 20 + j * 21, r = 5.5;
+      if (k === 'decay') {
+        x.fillStyle = css(NEUT); x.beginPath(); x.arc(X - 3, Y, r, 0, TWO_PI); x.fill(); x.strokeStyle = css(NEUT_EDGE); x.lineWidth = 1; x.stroke();
+        for (let q = 0; q < 3; q++) { const a = -0.7 + q * 0.7; x.save(); x.translate(X - 3 + Math.cos(a) * (r + 4 + q * 1.5), Y + Math.sin(a) * (r + 4 + q * 1.5)); x.rotate(a); x.globalAlpha = 0.7 - q * 0.15; x.fillStyle = SOFT; x.beginPath(); x.moveTo(3, 0); x.lineTo(-2.2, -2); x.lineTo(-1.3, 0); x.lineTo(-2.2, 2); x.closePath(); x.fill(); x.restore(); }
+        x.globalAlpha = 1; x.fillStyle = INK; x.font = F(400, 12); x.fillText(t, X + 20, Y + 4); return;
+      }
+      if (k === 'home') { x.save(); x.setLineDash([2.5, 2.5]); x.strokeStyle = SOFT; x.lineWidth = 1.5; x.beginPath(); x.arc(X, Y, r + 3.5, 0, TWO_PI); x.stroke(); x.restore(); }
+      if (k === 'dock') { x.fillStyle = css(NEUT_EDGE); for (let q = 0; q < 8; q++) { const a = q * TWO_PI / 8; x.save(); x.translate(X + Math.cos(a) * (r + 1), Y + Math.sin(a) * (r + 1)); x.rotate(a); x.fillRect(-1.5, -2, 3.5, 4); x.restore(); } }
+      if (k === 'fortress') { x.strokeStyle = css(NEUT_EDGE); x.lineWidth = 2; x.beginPath(); x.arc(X, Y, r + 3, 0, TWO_PI); x.stroke(); }
+      if (k === 'choke') { x.strokeStyle = INK; x.lineWidth = 2.6; x.beginPath(); x.arc(X, Y, r + 3, 0, TWO_PI); x.stroke(); x.fillStyle = INK; for (let q = 0; q < 8; q++) { const a = q * TWO_PI / 8 + Math.PI / 8; x.save(); x.translate(X + Math.cos(a) * (r + 5), Y + Math.sin(a) * (r + 5)); x.rotate(a); x.fillRect(-1, -2, 3, 4); x.restore(); } }
+      x.fillStyle = css(NEUT); x.beginPath(); x.arc(X, Y, r, 0, TWO_PI); x.fill(); x.strokeStyle = css(NEUT_EDGE); x.lineWidth = 1; x.stroke();
+      x.fillStyle = INK; x.font = F(400, 12); x.fillText(t, X + 20, Y + 4);
+    });
+    // bottom right: lanes and fleets
+    const X1 = L.x + L.w - 214, Y1 = L.y + L.h - 116;
+    x.font = F(600, 12); x.fillStyle = SOFT; x.fillText('航道与舰队', X1, Y1);
+    const c0 = this.rgb[this.order()[0]], c1 = this.rgb[this.order()[1] != null ? this.order()[1] : 1];
+    const seg = (X, Y, c, w, a) => { x.strokeStyle = c ? css(c, a) : 'rgba(120,105,80,0.42)'; x.lineWidth = w; x.beginPath(); x.moveTo(X, Y); x.lineTo(X + 13, Y); x.stroke(); };
+    x.lineCap = 'round';
+    seg(X1 + 4, Y1 + 20, c0, 3.2, 0.5); seg(X1 + 17, Y1 + 20, c0, 3.2, 0.5);
+    x.fillStyle = INK; x.font = F(400, 12); x.fillText('自家航道（两头同色）', X1 + 40, Y1 + 24);
+    seg(X1 + 4, Y1 + 41, c0, 4.2, 0.85); seg(X1 + 17, Y1 + 41, c1, 4.2, 0.85); x.strokeStyle = INK; x.lineWidth = 2.2; x.beginPath(); x.moveTo(X1 + 17, Y1 + 35); x.lineTo(X1 + 17, Y1 + 47); x.stroke();
+    x.fillText('前线（双竖线 = 两边都屯重兵）', X1 + 40, Y1 + 45);
+    x.lineCap = 'butt';
+    const tri = (X, Y, k) => { for (let j = 0; j < k; j++) { const row = Math.ceil(j / 2), side = j % 2 ? -1 : 1, bx = X - row * 7, by = Y + (j ? side * row * 4.4 : 0); x.beginPath(); x.moveTo(bx + 5, by); x.lineTo(bx - 3.6, by - 3); x.lineTo(bx - 2.2, by); x.lineTo(bx - 3.6, by + 3); x.closePath(); x.fillStyle = INK; x.fill(); } };
+    tri(X1 + 26, Y1 + 62, 5); x.fillStyle = INK; x.fillText('舰队：三角越多船越多，大队慢', X1 + 40, Y1 + 66);
+    x.strokeStyle = INK; x.lineWidth = 2; x.setLineDash([5, 6]); x.beginPath(); x.moveTo(X1 + 4, Y1 + 83); x.lineTo(X1 + 30, Y1 + 83); x.stroke(); x.setLineDash([]);
+    x.fillText('舰队正在走的航道', X1 + 40, Y1 + 87);
+    x.lineWidth = 1.8; const bx = X1 + 17, by = Y1 + 104;
+    for (let j = 0; j < 4; j++) { const sx = j % 2 ? 1 : -1, sy = j < 2 ? -1 : 1, cx = bx + sx * 7, cy = by + sy * 6; x.beginPath(); x.moveTo(cx - sx * 4, cy); x.lineTo(cx, cy); x.lineTo(cx, cy - sy * 4); x.stroke(); }
+    x.fillText('即将遭到进攻', X1 + 40, Y1 + 108);
+  }
+
+  /* ---------- HUD ---------- */
+  drawHUD(x, tau, view) {
+    const m = this.m, P = m.P, { k, kp, f } = this.frac(tau), ks = this.stateIndex(tau);
+    const sc = []; for (let p = 0; p < P; p++) sc.push(this.scoreLerp(k, kp, f, p));
+    this.drawScoreboard(x, sc, ks);
+    this.drawAdvBar(x, sc, tau);
+    const rk = this.ranks(ks);
+    if (P <= 2) {
+      for (let p = 0; p < P; p++) this.drawPlayerCard(x, p, this.slot[p] === 0 ? 50 : W - 380, 172, 330, 440, tau, rk[p], true);
+      this.drawNote(x, tau, 50, 628, 330, 244);
+      this.drawFleetCard(x, tau, W - 380, 628, 330, 244);
+    } else {
+      const slots = [[50, 172], [50, 530], [W - 380, 172], [W - 380, 530]];
+      for (let p = 0; p < Math.min(P, 4); p++) { const s = slots[this.slot[p]]; this.drawPlayerCard(x, p, s[0], s[1], 330, 342, tau, rk[p], false); }
+      this.drawNoteInline(x, tau);
+    }
+    this.drawChart(x, tau, view);
+  }
+
+  drawScoreboard(x, sc, ks) {
+    const m = this.m, P = m.P, X0 = 400, Y0 = 18, w = 1120, h = 96;
+    card(x, X0, Y0, w, h);
+    x.textAlign = 'center'; x.fillStyle = SOFT; x.font = F(600, 13); x.fillText('回合', X0 + w / 2, Y0 + 30);
+    x.fillStyle = INK; x.font = F(800, 34); x.fillText(String(ks), X0 + w / 2, Y0 + 68);
+    x.font = F(400, 13); x.fillStyle = SOFT; x.fillText('/ ' + m.maxTurns, X0 + w / 2, Y0 + 86);
+    if (P <= 2) {
+      for (let p = 0; p < P; p++) {
+        const Lf = this.slot[p] === 0, bw = 180, bx = Lf ? X0 + w / 2 - 70 - bw : X0 + w / 2 + 70;
+        x.fillStyle = this.hex[p]; rrect(x, bx, Y0 + 12, bw, h - 24, 10); x.fill();
+        x.fillStyle = CARD; x.font = F(800, 42); x.textAlign = 'center'; x.fillText(fmt(sc[p]), bx + bw / 2, Y0 + 64);
+        x.textAlign = Lf ? 'right' : 'left'; x.fillStyle = INK; x.font = F(700, 26);
+        const nx = Lf ? bx - 24 : bx + bw + 24; x.fillText(short(m.names[p], 18), nx, Y0 + 52);
+        x.font = F(400, 14); x.fillStyle = SOFT; x.fillText('得分 = 船数 + ' + m.prodScore + ' × 产能', nx, Y0 + 74);
+      }
+    } else {
+      const slot = (w / 2 - 70) / 2, ord = [0, 1, 3, 2]; // card slot order: TL, BL | TR, BR -> scoreboard left to right
+      for (let p = 0; p < Math.min(P, 4); p++) {
+        const sIdx = this.slot[p], pos = sIdx === 0 ? 0 : sIdx === 1 ? 1 : sIdx === 2 ? 2 : 3;
+        const Lf = pos < 2, j = pos % 2, bx = Lf ? X0 + 16 + j * slot : X0 + w / 2 + 70 + j * slot;
+        const out = !this.alive(p, ks);
+        x.globalAlpha = out ? 0.45 : 1;
+        x.fillStyle = this.hex[p]; rrect(x, bx, Y0 + 14, 8, h - 28, 4); x.fill();
+        x.textAlign = 'left'; x.fillStyle = INK; x.font = F(700, 18); x.fillText(short(m.names[p], 14), bx + 20, Y0 + 40);
+        x.font = F(800, 30); x.fillText(out ? '出局' : fmt(sc[p]), bx + 20, Y0 + 76);
+        x.globalAlpha = 1;
+      }
+      void ord;
+    }
+  }
+
+  drawAdvBar(x, sc, tau) {
+    const m = this.m, P = m.P, X0 = 560, Y0 = 140, w = 800;
+    const order = this.order();
+    const a = this.advOf(sc);
+    x.textAlign = 'left'; x.font = F(600, 13); x.fillStyle = SOFT;
+    x.fillText(P === 2 ? '优势（按得分估算，不是引擎算的胜率）' : '得分占比', X0, Y0 - 8);
+    let cx = X0;
+    for (const p of order) { const ww = w * a[p]; if (ww > 2) { x.fillStyle = this.hex[p]; x.fillRect(cx, Y0, ww - 2, 10); } cx += ww; }
+    x.fillStyle = INK; x.fillRect(X0 + w / 2 - 1, Y0 - 4, 2, 18);
+    x.font = F(700, 15); x.fillStyle = INK;
+    if (P === 2) { x.textAlign = 'right'; x.fillText(Math.round(a[order[0]] * 100) + '%', X0 - 12, Y0 + 10); x.textAlign = 'left'; x.fillText(Math.round(a[order[1]] * 100) + '%', X0 + w + 12, Y0 + 10); }
+    else { x.textAlign = 'right'; x.font = F(600, 13); x.fillStyle = SOFT; x.fillText('本局遭遇战 ' + this.battleCount[this.stateIndex(tau)] + ' 次', X0 + w, Y0 - 8); }
+  }
+
+  drawPlayerCard(x, p, X0, Y0, w, h, tau, rank, tall) {
+    const m = this.m, P = m.P, { k, kp, f } = this.frac(tau), ks = this.stateIndex(tau);
+    const out = !this.alive(p, ks);
+    card(x, X0, Y0, w, h);
+    x.fillStyle = this.hex[p]; x.beginPath(); x.arc(X0 + 40, Y0 + 44, 18, 0, TWO_PI); x.fill();
+    x.textAlign = 'left'; x.fillStyle = INK; x.font = F(700, 24); x.fillText(short(m.names[p], 16), X0 + 72, Y0 + 44);
+    x.font = F(400, 14); x.fillStyle = SOFT; x.fillText('座位 ' + (p + 1) + (out ? '' : ' · 第 ' + rank + ' 名'), X0 + 72, Y0 + 66);
+    const kc = j => this.kindCount[(ks * P + p) * 3 + j];
+    const rows = [['行星', fmt(this.statLerp(k, kp, f, p, 0)) + ' 颗'], ['总船数', fmt(this.statLerp(k, kp, f, p, 1))], ['产能', this.statLerp(k, kp, f, p, 2).toFixed(1) + ' / 回合']];
+    rows.push(['在途舰队', this.flyCount[ks * P + p] + ' 支 · ' + fmt(m.flying[ks * P + p]) + ' 艘']);
+    if (tall) {
+      rows.push(['船坞 / 要塞', kc(1) + ' / ' + kc(2)]);
+    }
+    if (m.hasDecay) rows.push(['超额流失（累计）', fmt(m.decayCum[ks * P + p]) + ' 艘']);
+    const bank = m.bank[ks * P + p];
+    if (bank != null && bank >= 0) rows.push(['备用时间', (bank / 1000).toFixed(1) + ' 秒']);
+    const rh = tall ? 42 : 36;
+    rows.forEach(([a, b], r) => {
+      const y = Y0 + 104 + r * rh;
+      x.fillStyle = RULE; x.fillRect(X0 + 24, y - rh + 14, w - 48, 1);
+      x.font = F(400, 16); x.fillStyle = SOFT; x.textAlign = 'left'; x.fillText(a, X0 + 24, y);
+      x.font = F(600, 19); x.fillStyle = INK; x.textAlign = 'right'; x.fillText(b, X0 + w - 24, y);
+    });
+    const sy = Y0 + 104 + rows.length * rh - 8, sh = Y0 + h - 22 - sy;
+    if (sh > 40) {
+      x.textAlign = 'left'; x.font = F(400, 13); x.fillStyle = SOFT; x.fillText('得分走势', X0 + 24, sy + 4);
+      let mx = 1; for (let kk = 0; kk <= m.T; kk++) for (let q = 0; q < P; q++) mx = Math.max(mx, m.score[kk * P + q]);
+      const gx = X0 + 24, gw = w - 48, gy = sy + 14, gh = sh - 14, T = Math.max(1, m.T);
+      const pts = []; for (let kk = 0; kk <= Math.floor(tau); kk++) pts.push([gx + gw * kk / T, gy + gh * (1 - m.score[kk * P + p] / mx)]);
+      if (tau > Math.floor(tau)) pts.push([gx + gw * tau / T, gy + gh * (1 - this.scoreLerp(k, kp, f, p) / mx)]);
+      x.fillStyle = RULE; x.fillRect(gx, gy + gh, gw, 1);
+      if (pts.length > 1) {
+        x.beginPath(); x.moveTo(pts[0][0], gy + gh); for (const q of pts) x.lineTo(q[0], q[1]); x.lineTo(pts[pts.length - 1][0], gy + gh); x.closePath();
+        x.fillStyle = css(this.rgb[p], 0.18); x.fill();
+        x.beginPath(); pts.forEach((q, i) => i ? x.lineTo(q[0], q[1]) : x.moveTo(q[0], q[1])); x.strokeStyle = this.hex[p]; x.lineWidth = 2; x.stroke();
+      }
+    }
+    if (out) {
+      x.fillStyle = 'rgba(244,240,232,0.86)'; rrect(x, X0, Y0, w, h, 14); x.fill();
+      x.save(); x.translate(X0 + w / 2, Y0 + h / 2 + 10); x.rotate(-0.08);
+      x.strokeStyle = RED; x.lineWidth = 3; rrect(x, -110, -30, 220, 60, 8); x.stroke();
+      x.fillStyle = RED; x.textAlign = 'center'; x.font = F(800, 26); x.fillText('出局', 0, -2);
+      x.font = F(500, 14); x.fillText('第 ' + m.eliminatedAt[p] + ' 回合', 0, 20);
+      x.restore();
+    }
+  }
+
+  frontCount(k) { const c = this._front || (this._front = new Map()); if (!c.has(k)) c.set(k, this.m.frontAt(k).length); return c.get(k); }
+  drawFleetCard(x, tau, X0, Y0, w, h) {
+    const m = this.m, P = m.P, ks = this.stateIndex(tau);
+    card(x, X0, Y0, w, h);
+    x.textAlign = 'left'; x.font = F(700, 16); x.fillStyle = INK; x.fillText('航道战况', X0 + 22, Y0 + 38);
+    x.font = F(800, 52); x.fillText(String(this.battleCount[ks]), X0 + 22, Y0 + 104);
+    x.font = F(400, 14); x.fillStyle = SOFT; x.fillText('次航道遭遇战（累计）', X0 + 22, Y0 + 130);
+    x.textAlign = 'right'; x.font = F(800, 30); x.fillStyle = INK; x.fillText(String(this.frontCount(ks)), X0 + w - 22, Y0 + 98);
+    x.font = F(400, 14); x.fillStyle = SOFT; x.fillText('条前线航道', X0 + w - 22, Y0 + 130);
+    // in flight bar: ships on the way per player
+    const tot = Math.max(1, ...Array.from({ length: P }, (_, p) => m.flying[ks * P + p]));
+    x.textAlign = 'left'; x.font = F(400, 13); x.fillStyle = SOFT; x.fillText('路上的船', X0 + 22, Y0 + 168);
+    this.order().forEach((p, j) => {
+      const y = Y0 + 184 + j * 24, v = m.flying[ks * P + p], bw = (w - 44 - 70) * v / tot;
+      x.fillStyle = RULE; x.fillRect(X0 + 22, y, w - 44 - 70, 12);
+      x.fillStyle = this.hex[p]; x.fillRect(X0 + 22, y, bw, 12);
+      x.fillStyle = INK; x.font = F(600, 14); x.textAlign = 'right'; x.fillText(fmt(v), X0 + w - 22, y + 11);
+    });
+  }
+
+  /* ---------- commentary ---------- */
+  noteAt(k) {
+    if (this.noteCache.has(k)) return this.noteCache.get(k);
+    const m = this.m, P = m.P, nm = p => short(m.names[p], 14), NP = m.NP;
+    let note = null;
+    if (k >= m.T && m.end) {
+      const e = m.end, w = e.winner != null ? nm(e.winner) : null;
+      note = { k0: m.T, head: '终局', text: (w ? w + ' 获胜。' : '平局。') + e.reason + '。' + this.planetLine(m.T) };
+      this.noteCache.set(k, note); return note;
+    }
+    const pri = { home: 6, elim: 5, lead: 4, timeout: 3, malformed: 3, crashed: 3, take: 2, battle: 1 };
+    const ev = m.events.filter(e => e.turn <= k && e.turn > k - 6 && e.turn > 0 && (e.kind !== 'battle' || e.n >= 4) && (e.kind !== 'take' || m.planets[e.planet].size >= 2 || m.planets[e.planet].kind !== 'normal'));
+    let e = null; for (const c of ev) if (!e || (pri[c.kind] || 0) > (pri[e.kind] || 0) || ((pri[c.kind] || 0) === (pri[e.kind] || 0) && c.turn >= e.turn)) e = c;
+    const pdesc = i => { const q = m.planets[i]; return SF.SIZE_NAME[q.size] + SF.KIND_NAME[q.kind]; };
+    const qz = m.quietAt ? m.quietAt(k) : null;
+    if (qz && k - qz[0] >= 5 && (!e || (pri[e.kind] || 0) < 4)) {
+      const fl = m.frontAt(k), n = k - qz[0] + 1;
+      let txt = '已经 ' + n + ' 回合没有大规模交火。';
+      if (fl.length) {
+        const seen = new Set(), stock = new Float64Array(P);
+        for (const j of fl) for (const i of [m.lanes[j].a, m.lanes[j].b]) if (!seen.has(i)) { seen.add(i); const o = m.owner[k * NP + i]; if (o >= 0) stock[o] += m.ships[k * NP + i]; }
+        const parts = []; for (let p = 0; p < P; p++) if (this.alive(p, k) && stock[p] > 0) parts.push(nm(p) + ' ' + fmt(stock[p]) + ' 艘');
+        txt += '前线有 ' + fl.length + ' 条航道两头分属不同玩家，前线行星上屯着' + parts.join('，') + '，谁也不先打。';
+      } else txt += '两家之间还隔着中立星，没有直接接壤，各自在后方屯船。';
+      if (m.decayCum) { const dl = []; for (let p = 0; p < P; p++) { const v = m.decayCum[k * P + p] - m.decayCum[Math.max(0, qz[0] - 1) * P + p]; if (v >= 1) dl.push(nm(p) + ' ' + fmt(v) + ' 艘'); } if (dl.length) txt += '屯得太多也在流失，这段对峙里超额流失了' + dl.join('，') + '。'; }
+      note = { k0: qz[0], head: '对峙中', text: txt };
+    }
+    if (!note && m.decayByTurn && (!e || (pri[e.kind] || 0) < 2) && !(e && e.kind === 'battle' && e.turn >= k - 2)) {
+      // a big stack bleeding ships over the cap
+      let best = null; for (let kk = Math.max(1, k - 3); kk <= k; kk++) for (const d of m.decayByTurn[kk] || []) if (d.p >= 0 && d.n >= 8 && (!best || d.n > best.n || (d.n === best.n && d.k > best.k))) best = d;
+      if (best) { const q = m.planets[best.planet]; note = { k0: best.k, head: '超额流失', text: nm(best.p) + ' 在' + pdesc(best.planet) + ' #' + best.planet + ' 屯了 ' + fmt(best.after + best.n) + ' 艘，上限只有 ' + q.cap + '，第 ' + best.k + ' 回合流失 ' + best.n + ' 艘。屯得越多流失越快，不如派出去打。' }; }
+    }
+    if (e && !note) {
+      if (e.kind === 'home') note = { k0: e.turn, head: '攻陷母星', text: nm(e.p) + ' 打下了 ' + nm(e.q) + ' 的母星。' + this.planetLine(e.turn) };
+      else if (e.kind === 'lead') { const s = []; for (let p = 0; p < P; p++) s.push([m.score[e.turn * P + p], p]); s.sort((a, b) => b[0] - a[0]); note = { k0: e.turn, head: '领先易主', text: nm(e.p) + ' 反超领先，得分 ' + fmt(s[0][0]) + ' 比 ' + fmt(s[1][0]) + '。' }; }
+      else if (e.kind === 'elim') note = { k0: e.turn, head: '出局', text: nm(e.p) + ' 在第 ' + e.turn + ' 回合失去了最后一颗星和最后一支舰队，出局。' };
+      else if (e.kind === 'take') note = { k0: e.turn, head: '夺星', text: nm(e.p) + ' 带着 ' + e.att + ' 艘船登陆，从 ' + nm(e.q) + ' 手里夺走一颗' + pdesc(e.planet) + '。' };
+      else if (e.kind === 'battle') { const b = e.b; note = { k0: e.turn, head: '遭遇战', text: '两支舰队在半路撞上：' + nm(b.pa) + ' ' + b.na + ' 艘对 ' + nm(b.pb) + ' ' + b.nb + ' 艘，双方各损失 ' + b.d + ' 艘。' }; }
+      else { const what = { timeout: '第一次超时', malformed: '第一次输出了无效指令', crashed: '程序崩溃' }[e.kind]; note = { k0: e.turn, head: '选手状态', text: nm(e.p) + ' 在第 ' + e.turn + ' 回合' + what + '。' }; }
+    }
+    if (!note) {
+      const b = Math.max(0, k - (k % 8));
+      let neutral = 0; for (let i = 0; i < NP; i++) if (m.owner[b * NP + i] < 0) neutral++;
+      let txt;
+      if (b < 12 && neutral > NP * 0.4) txt = '开局抢中立星：还有 ' + neutral + ' 颗中立星。中立星有守军，得派够船才打得下来。' + this.planetLine(b);
+      else { txt = this.planetLine(b); const fl = []; for (let p = 0; p < P; p++) if (this.alive(p, b)) fl.push(nm(p) + ' ' + this.flyCount[b * P + p] + ' 支'); txt += '路上的舰队：' + fl.join('，') + '。'; }
+      note = { k0: b, head: '战况', text: txt };
+    }
+    if (this.noteCache.size > 400) this.noteCache.clear();
+    this.noteCache.set(k, note); return note;
+  }
+  planetLine(k) {
+    const m = this.m, P = m.P, nm = p => short(m.names[p], 14);
+    const ps = []; for (let p = 0; p < P; p++) if (this.alive(p, k)) ps.push([p, m.statAt(k, p, 0), m.statAt(k, p, 2)]);
+    if (P === 2 && ps.length === 2) return nm(ps[0][0]) + ' ' + ps[0][1] + ' 颗星、产能 ' + ps[0][2].toFixed(0) + '；' + nm(ps[1][0]) + ' ' + ps[1][1] + ' 颗星、产能 ' + ps[1][2].toFixed(0) + '。';
+    ps.sort((a, b) => b[2] - a[2]);
+    return '产能最高的是 ' + nm(ps[0][0]) + '（' + ps[0][2].toFixed(0) + '/回合，' + ps[0][1] + ' 颗星）。';
+  }
+  drawNote(x, tau, X0, Y0, w, h) {
+    const ks = this.stateIndex(tau), n = this.noteAt(ks);
+    card(x, X0, Y0, w, h);
+    x.fillStyle = INK; rrect(x, X0 + 22, Y0 + 20, 54, 24, 12); x.fill();
+    x.fillStyle = CARD; x.font = F(700, 13); x.textAlign = 'center'; x.fillText('解说', X0 + 49, Y0 + 37);
+    x.textAlign = 'left'; x.font = F(400, 13); x.fillStyle = SOFT; x.fillText(n.head + ' · 第 ' + n.k0 + ' 回合', X0 + 88, Y0 + 37);
+    x.globalAlpha = sstep(n.k0 - 0.5, n.k0 + 0.2, tau);
+    x.font = F(400, 18); x.fillStyle = INK; wrap(x, n.text, X0 + 22, Y0 + 82, w - 44, 30, 5);
+    x.globalAlpha = 1;
+  }
+  drawNoteInline(x, tau) {
+    const L = this.layout.map, ks = this.stateIndex(tau), n = this.noteAt(ks), X0 = L.x + 6, Y0 = L.y + 14, w = 250;
+    x.fillStyle = INK; rrect(x, X0, Y0, 54, 24, 12); x.fill();
+    x.fillStyle = CARD; x.font = F(700, 13); x.textAlign = 'center'; x.fillText('解说', X0 + 27, Y0 + 17);
+    x.textAlign = 'left'; x.font = F(400, 13); x.fillStyle = SOFT; x.fillText(n.head + ' · 第 ' + n.k0 + ' 回合', X0 + 64, Y0 + 17);
+    x.globalAlpha = sstep(n.k0 - 0.5, n.k0 + 0.2, tau);
+    x.font = F(400, 15); x.fillStyle = INK; wrap(x, n.text, X0, Y0 + 50, w, 23, 4);
+    x.globalAlpha = 1;
+  }
+
+  /* ---------- curve ---------- */
+  buildMarks() {
+    const m = this.m, out = [];
+    for (const e of m.events) {
+      if (e.kind === 'lead') out.push({ k: e.turn, p: e.p, label: short(m.names[e.p], 10) + ' 反超' });
+      else if (e.kind === 'elim') out.push({ k: e.turn, p: e.p, label: short(m.names[e.p], 10) + ' 出局' });
+      else if (e.kind === 'home' && !(m.end && e.turn >= m.T - 1)) out.push({ k: e.turn, p: e.p, label: '攻陷母星', home: true });
+    }
+    if (m.end && m.end.kind === 'ko' && m.end.winner != null) out.push({ k: m.T, p: m.end.winner, label: 'K.O.' });
+    return out;
+  }
+  chartGeom() { const C = this.layout.chart; return { C, gx: C.x + 200, gw: C.w - 230, gy: C.y + 20, gh: C.h - 50 }; }
+  chartHit(x, y) {
+    const { C, gx, gw } = this.chartGeom(), T = this.m.T;
+    if (x < C.x || x > C.x + C.w || y < C.y || y > C.y + C.h || x < gx - 12 || x > gx + gw + 12) return null;
+    let k = clamp(Math.round((x - gx) / gw * T), 0, T);
+    for (const mk of this.marks) if (Math.abs(gx + gw * mk.k / T - x) < 9) { k = mk.k; break; }
+    return k;
+  }
+  drawChart(x, tau, view) {
+    const m = this.m, P = m.P, T = Math.max(1, m.T), { C, gx, gw, gy, gh } = this.chartGeom();
+    card(x, C.x, C.y, C.w, C.h);
+    x.textAlign = 'left'; x.font = F(700, 16); x.fillStyle = INK; x.fillText(P === 2 ? '胜率曲线' : '得分占比曲线', C.x + 22, C.y + 32);
+    x.font = F(400, 13); x.fillStyle = SOFT; x.fillText(P === 2 ? '按得分估算' : '每人得分 / 全场得分', C.x + 22, C.y + 52);
+    if (!view.recording && !view.reveal) x.fillText('点击曲线跳到该回合', C.x + 22, C.y + 72);
+    const reveal = !!view.reveal;
+    const top = P === 2 && this.slot[0] !== 0 ? 1 : 0; // the player on the left is drawn above the 50 % line
+    const av = kk => P === 2 ? this.adv[kk * P + top] : 0;
+    let span = 1;
+    if (P === 2) { span = 0.12; for (let kk = 0; kk <= m.T; kk++) span = Math.max(span, Math.abs(av(kk) - 0.5)); span = Math.min(0.5, span * 1.12); }
+    const yOf = v => P === 2 ? gy + gh * (0.5 - (v - 0.5) / span / 2) : gy + gh * (1 - v / span);
+    const order = this.order();
+    const stackMid = (kk, p) => { let b = 0; for (const q of order) { if (q === p) break; b += this.adv[kk * P + q]; } return gy + gh * (1 - b - this.adv[kk * P + p] / 2); };
+    x.strokeStyle = RULE; x.lineWidth = 1;
+    const midY = P === 2 ? yOf(0.5) : gy + gh;
+    x.beginPath(); x.moveTo(gx, Math.round(midY) + 0.5); x.lineTo(gx + gw, Math.round(midY) + 0.5); x.stroke();
+    x.font = F(400, 11); x.fillStyle = SOFT; x.textAlign = 'right';
+    if (P === 2) { x.fillText('50%', gx - 8, midY + 4); x.fillText(Math.round((0.5 + span) * 100) + '%', gx - 8, gy + 8); }
+    else { x.fillText('100%', gx - 8, gy + 8); x.fillText('0', gx - 8, gy + gh + 4); }
+    // standoffs: stretches of 20+ turns with no big fight, shaded
+    for (const q of m.quiet || []) {
+      if (reveal && tau < q[0] + 19) continue;
+      const e1 = reveal ? Math.min(q[1], tau) : q[1], X0 = gx + gw * (q[0] - 1) / T, X1 = gx + gw * e1 / T;
+      if (X1 - X0 < 1) continue;
+      x.fillStyle = 'rgba(37,35,31,0.06)'; x.fillRect(X0, gy - 2, X1 - X0, gh + 4);
+      x.save(); x.beginPath(); x.rect(X0, gy - 2, X1 - X0, gh + 4); x.clip(); x.strokeStyle = 'rgba(37,35,31,0.07)'; x.lineWidth = 1;
+      for (let hx = X0 - gh; hx < X1; hx += 9) { x.beginPath(); x.moveTo(hx, gy + gh + 2); x.lineTo(hx + gh + 4, gy - 2); x.stroke(); }
+      x.restore();
+      if (X1 - X0 > 64) { x.font = F(600, 11); x.fillStyle = SOFT; x.textAlign = 'center'; x.fillText('对峙 ' + (Math.floor(e1) - q[0] + 1) + ' 回合', (X0 + X1) / 2, gy + gh - 4); }
+    }
+    // lane battles along the bottom edge
+    for (const b of m.battles) {
+      const X = gx + gw * b.tau / T, sz = clamp(1.5 + Math.sqrt(b.d), 2, 5.5);
+      x.fillStyle = b.tau <= tau + 1e-6 ? INK : 'rgba(37,35,31,0.22)';
+      x.beginPath(); x.moveTo(X, gy + gh + 5 - sz); x.lineTo(X + sz * 0.7, gy + gh + 5); x.lineTo(X, gy + gh + 5 + sz); x.lineTo(X - sz * 0.7, gy + gh + 5); x.closePath(); x.fill();
+    }
+    const { k, kp, f } = this.frac(tau);
+    const drawSeries = (upto, alpha) => {
+      x.globalAlpha = alpha;
+      const kmax = Math.min(m.T, Math.floor(upto + 1e-9));
+      if (P === 2) {
+        const pts = []; for (let kk = 0; kk <= kmax; kk++) pts.push([gx + gw * kk / T, yOf(av(kk))]);
+        if (upto < m.T && upto > kmax) pts.push([gx + gw * upto / T, yOf(lerp(av(kp), av(k), f))]);
+        if (pts.length < 2) { x.globalAlpha = 1; return; }
+        for (const [p, above] of [[top, true], [1 - top, false]]) {
+          x.save(); x.beginPath(); x.rect(gx, above ? gy - 4 : midY, gw + 2, above ? midY - gy + 4 : gy + gh - midY + 4); x.clip();
+          x.beginPath(); x.moveTo(pts[0][0], midY); for (const q of pts) x.lineTo(q[0], q[1]); x.lineTo(pts[pts.length - 1][0], midY); x.closePath();
+          x.fillStyle = css(this.rgb[p], 0.32); x.fill(); x.restore();
+        }
+        x.beginPath(); pts.forEach((q, i) => i ? x.lineTo(q[0], q[1]) : x.moveTo(q[0], q[1])); x.strokeStyle = INK; x.lineWidth = 2; x.stroke();
+      } else {
+        const ks = []; for (let kk = 0; kk <= kmax; kk++) ks.push([kk, kk]);
+        if (upto < m.T && upto > kmax) ks.push([upto, -1]);
+        const val = (kk, p) => kk >= 0 ? this.adv[kk * P + p] : lerp(this.adv[kp * P + p], this.adv[k * P + p], f);
+        const base = ks.map(() => 0);
+        for (const p of order) {
+          x.beginPath();
+          ks.forEach(([t, kk], j) => { const X = gx + gw * t / T, Y = gy + gh * (1 - base[j]); j ? x.lineTo(X, Y) : x.moveTo(X, Y); });
+          for (let j = ks.length - 1; j >= 0; j--) { const [t, kk] = ks[j]; x.lineTo(gx + gw * t / T, gy + gh * (1 - base[j] - val(kk, p))); }
+          x.closePath(); x.fillStyle = css(this.rgb[p], 0.75); x.fill();
+          ks.forEach(([, kk], j) => { base[j] += val(kk, p); });
+        }
+      }
+      x.globalAlpha = 1;
+    };
+    if (!reveal) drawSeries(m.T, 0.22);
+    drawSeries(tau, 1);
+    if (P === 2) {
+      x.font = F(600, 12); x.textAlign = 'left';
+      x.fillStyle = this.hex[top]; x.fillText(short(m.names[top], 14) + ' 优势', gx + 6, gy + 12);
+      x.fillStyle = this.hex[1 - top]; x.fillText(short(m.names[1 - top], 14) + ' 优势', gx + 6, gy + gh - 8);
+    }
+    let lastLabel = -1e9;
+    for (const mk of this.marks) {
+      const past = mk.k <= tau + 1e-6;
+      if (!past && reveal) continue;
+      const X = gx + gw * mk.k / T, Y = P === 2 ? yOf(av(mk.k)) : stackMid(Math.max(0, mk.k - (this.adv[mk.k * P + mk.p] > 0.01 ? 0 : 1)), mk.p);
+      x.globalAlpha = past ? 1 : 0.35;
+      x.fillStyle = mk.home ? this.hex[mk.p] : CARD; x.beginPath(); x.arc(X, Y, 6, 0, TWO_PI); x.fill(); x.strokeStyle = INK; x.lineWidth = 2; x.stroke();
+      if (X - lastLabel > 90) {
+        x.font = F(600, 12); x.fillStyle = INK; x.textAlign = X > gx + gw - 40 ? 'right' : 'center';
+        x.fillText(mk.label, X, Y + (Y < gy + 22 ? 22 : -12)); lastLabel = X;
+      }
+      x.globalAlpha = 1;
+    }
+    const nx = gx + gw * tau / T; x.fillStyle = INK; x.fillRect(nx - 1, gy - 6, 2, gh + 12);
+    x.beginPath(); x.moveTo(nx - 6, gy - 12); x.lineTo(nx + 6, gy - 12); x.lineTo(nx, gy - 4); x.closePath(); x.fill();
+    if (view.chartHover != null && !view.recording) {
+      const hx = gx + gw * view.chartHover / T;
+      x.save(); x.setLineDash([4, 4]); x.strokeStyle = SOFT; x.lineWidth = 1; x.beginPath(); x.moveTo(hx + 0.5, gy - 4); x.lineTo(hx + 0.5, gy + gh + 4); x.stroke(); x.restore();
+      const t = '第 ' + view.chartHover + ' 回合'; x.font = F(600, 12); const tw = x.measureText(t).width + 14;
+      const bx = clamp(hx - tw / 2, gx, gx + gw - tw);
+      x.fillStyle = INK; rrect(x, bx, gy + gh + 10, tw, 20, 10); x.fill(); x.fillStyle = CARD; x.textAlign = 'center'; x.fillText(t, bx + tw / 2, gy + gh + 24);
+    }
+    x.font = F(400, 12); x.fillStyle = SOFT; x.textAlign = 'left'; x.fillText('第 0 回合', gx, gy + gh + 24);
+    x.textAlign = 'right'; x.fillText('第 ' + m.T + ' 回合', gx + gw, gy + gh + 24);
+    x.fillStyle = SOFT; x.font = F(400, 12); x.textAlign = 'center'; x.fillText('◆ 航道遭遇战（越大损失越多）    斜线阴影 = 对峙（20 回合以上没有大规模交火）', gx + gw / 2, gy + gh + 24);
+  }
+
+  /* ---------- intro & victory ---------- */
+  drawIntro(x, alpha, t) {
+    const m = this.m, P = m.P, cx = W / 2, cy = H / 2;
+    x.save(); x.globalAlpha = alpha;
+    x.fillStyle = css(PAPER); x.fillRect(0, 0, W, H);
+    x.strokeStyle = 'rgba(120,105,80,0.06)'; x.lineWidth = 1;
+    for (let g = 0; g <= W; g += 48) { x.beginPath(); x.moveTo(g + 0.5, 0); x.lineTo(g + 0.5, H); x.stroke(); }
+    for (let g = 0; g <= H; g += 48) { x.beginPath(); x.moveTo(0, g + 0.5); x.lineTo(W, g + 0.5); x.stroke(); }
+    // the lane network, faint, behind the title
+    { const k = 430 / (m.mapR || 60), c = Math.cos(this.rot), sn = Math.sin(this.rot), P2 = q => [cx + k * (q.x * c - q.y * sn), cy + 20 - k * (q.x * sn + q.y * c)];
+      x.strokeStyle = 'rgba(120,105,80,0.13)'; x.lineWidth = 2;
+      for (const l of m.lanes) { const a = P2(m.planets[l.a]), b = P2(m.planets[l.b]); x.beginPath(); x.moveTo(a[0], a[1]); x.lineTo(b[0], b[1]); x.stroke(); }
+      x.fillStyle = 'rgba(120,105,80,0.10)'; for (const q of m.planets) { const a = P2(q); x.beginPath(); x.arc(a[0], a[1], 5 + 3 * q.size, 0, TWO_PI); x.fill(); } }
+    const rise = (1 - easeOut(clamp(t / 1.0, 0, 1))) * 18;
+    x.textAlign = 'center'; x.fillStyle = SOFT; x.font = F(600, 18);
+    x.fillText('STAR FLEET  ·  星际舰队', cx, cy - 210 + rise);
+    x.fillStyle = INK; x.font = F(400, 24);
+    x.fillText((P === 2 ? '1 对 1 对决' : P + ' 人混战') + (m.seed != null ? '  ·  地图 #' + m.seed : '') + '  ·  ' + m.NP + ' 颗行星', cx, cy - 168 + rise);
+    x.fillStyle = RULE; x.fillRect(cx - 160, cy - 138 + rise, 320, 1);
+    if (P === 2) {
+      x.globalAlpha = alpha * sstep(0.3, 0.9, t);
+      const L0 = this.slot[0] === 0 ? 0 : 1;
+      for (const p of [L0, 1 - L0]) {
+        const L = p === L0, X = cx + (L ? -90 : 90);
+        x.font = F(800, 76); x.textAlign = L ? 'right' : 'left'; x.fillStyle = this.hex[p]; x.fillText(short(m.names[p], 16), X, cy + 28);
+      }
+      x.font = F(300, 34); x.fillStyle = SOFT; x.textAlign = 'center'; x.fillText('vs', cx, cy + 20);
+    } else {
+      for (let p = 0; p < P; p++) {
+        x.globalAlpha = alpha * sstep(0.25 + p * 0.15, 0.75 + p * 0.15, t);
+        const col = p % 2, row = Math.floor(p / 2), X = cx + (col ? 70 : -70), Y = cy + 10 + row * 100;
+        x.font = F(800, 62); x.textAlign = col ? 'left' : 'right'; x.fillStyle = this.hex[p]; x.fillText(short(m.names[p], 16), X, Y);
+      }
+    }
+    x.restore();
+  }
+
+  drawVictory(x, e) {
+    const m = this.m, end = m.end, L = this.layout.map, cx = L.x + L.w / 2, cy = L.y + L.h / 2 + 10;
+    x.save();
+    x.fillStyle = css(PAPER, 0.82 * sstep(0, 0.8, e)); x.fillRect(L.x - 20, L.y - 10, L.w + 40, L.h + 14);
+    const win = end.winner, wc = win != null ? this.hex[win] : INK, ko = end.kind === 'ko';
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    if (ko && e < 2.0) {
+      const s = 1 + 0.22 * Math.pow(1 - clamp(e / 0.35, 0, 1), 3);
+      const a = clamp(e / 0.2, 0, 1) * (1 - sstep(1.45, 1.95, e));
+      x.save(); x.translate(cx, cy); x.rotate(-0.09); x.scale(s, s); x.globalAlpha = a;
+      x.strokeStyle = RED; x.lineWidth = 9; rrect(x, -300, -110, 600, 220, 18); x.stroke();
+      x.lineWidth = 2.5; rrect(x, -282, -92, 564, 184, 12); x.stroke();
+      x.fillStyle = RED; x.font = F(900, 150); x.fillText('K.O.', 0, 6);
+      x.restore();
+    }
+    const t0 = ko ? 1.85 : 0.3, a = sstep(t0, t0 + 0.6, e);
+    if (a > 0) {
+      x.globalAlpha = a;
+      const lift = (1 - easeOut(clamp((e - t0) / 0.8, 0, 1))) * 24;
+      const P = m.P, bw = P <= 2 ? 300 : 210, gap = 16, n = P, rowW = n * bw + (n - 1) * gap, cw = Math.max(760, rowW + 80), ch = 380;
+      const X0 = cx - cw / 2, Y0 = cy - ch / 2 + lift;
+      x.fillStyle = CARD; rrect(x, X0, Y0, cw, ch, 18); x.fill(); x.strokeStyle = RULE; x.lineWidth = 1; x.stroke();
+      x.textAlign = 'center'; x.fillStyle = SOFT; x.font = F(600, 18);
+      x.fillText(end.draw ? '对局结束' : '胜者', cx, Y0 + 44);
+      x.fillStyle = wc; x.font = F(800, 72); x.fillText(win != null ? short(m.names[win], 18) : '平局', cx, Y0 + 108);
+      x.fillStyle = INK; x.font = F(400, 22); x.fillText(end.reason + ' · 第 ' + end.turn + ' 回合', cx, Y0 + 164);
+      const ord = [...Array(P).keys()].sort((p, q) => end.ranks[p] - end.ranks[q] || end.scores[q] - end.scores[p]);
+      const x0 = cx - rowW / 2;
+      ord.forEach((p, i) => {
+        const X = x0 + i * (bw + gap), Y = Y0 + 210;
+        x.fillStyle = css(this.rgb[p], 0.1); rrect(x, X, Y, bw, 130, 12); x.fill();
+        x.fillStyle = this.hex[p]; x.fillRect(X, Y, bw, 4);
+        x.textAlign = 'left'; x.font = F(700, 16); x.fillStyle = SOFT; x.fillText('第 ' + end.ranks[p] + ' 名', X + 18, Y + 32);
+        x.font = F(700, 22); x.fillStyle = this.hex[p]; x.fillText(short(m.names[p], 14), X + 18, Y + 64);
+        const ea = m.eliminatedAt[p];
+        x.font = F(800, 26); x.fillStyle = INK; x.fillText(ea != null && !(win === p) ? '第 ' + ea + ' 回合出局' : fmt(end.scores[p]) + ' 分', X + 18, Y + 104);
+      });
+    }
+    x.restore();
+  }
+}
+SF.Renderer = Renderer;
+SF.W = W; SF.H = H;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+/* Star Fleet replay viewer: browser UI (controls, file loading, record mode, video export). */
+(function () {
+'use strict';
+const SF = window.SF;
+const $ = id => document.getElementById(id);
+const qs = new URLSearchParams(location.search);
+const cv = $('cv'), ctx = cv.getContext('2d');
+const stage = $('stage');
+const PALETTE = SF.PAPER_COLORS;
+
+const st = {
+  items: [],          // {name, bytes?, model?, method}
+  cur: -1,
+  model: null, r: null, S: 1,
+  tau: 0, target: null, playing: false, tps: 4, endTime: -1,
+  zoom: 1, panX: 0, panY: 0,
+  routes: qs.get('routes') !== '0', labels: qs.get('labels') !== '0',
+  rec: null,          // {t, tl, done, exporting}
+  hover: null, chartHover: null, chartDrag: false, dirty: true, lastUI: 0,
+  colors: qs.get('colors') ? qs.get('colors').split(',').map(c => '#' + c.replace('#', '')) : null,
+  tpsFixed: qs.has('tps') ? +qs.get('tps') : null,
+};
+function recTps() { return st.tpsFixed || SF.defaultTps(st.model); }
+
+/* ---------------- sound (synthesised in sfx.js, played with Web Audio) ---------------- */
+const snd = { on: qs.get('sound') !== '0', vol: 0.7, ac: null, master: null, dest: null, bufs: new Map(), ev: [], j: 0, prevTau: -1, lastTick: 0 };
+try { const v = localStorage.getItem('sf.vol'); if (v != null) snd.vol = +v; const o = localStorage.getItem('sf.snd'); if (o != null && !qs.has('sound')) snd.on = o === '1'; } catch (e) {}
+function audioInit() {
+  if (snd.ac || !SF.Sfx) return snd.ac;
+  const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
+  try { snd.ac = new AC(); } catch (e) { return null; }
+  snd.master = snd.ac.createGain(); snd.master.gain.value = snd.on ? snd.vol : 0; snd.master.connect(snd.ac.destination);
+  return snd.ac;
+}
+function audioResume() { const ac = audioInit(); if (ac && ac.state === 'suspended') ac.resume().catch(() => {}); }
+function sfxBuffer(type, amt) {
+  const key = type + ':' + (type === 'clash' || type === 'launch' ? Math.round(amt * 8) : 0);
+  if (!snd.bufs.has(key)) { const a = SF.Sfx.make(type, amt), b = snd.ac.createBuffer(1, a.length, SF.Sfx.SR); b.getChannelData(0).set(a); snd.bufs.set(key, b); }
+  return snd.bufs.get(key);
+}
+function sfxPlay(e) {
+  if (!snd.on || !snd.ac || snd.ac.state !== 'running') return;
+  const now = snd.ac.currentTime;
+  if (e.type === 'tick') { if (now - snd.lastTick < 0.12) return; snd.lastTick = now; }
+  const src = snd.ac.createBufferSource(); src.buffer = sfxBuffer(e.type, e.amt); src.connect(snd.master); src.start();
+}
+function sfxReset(tau) { snd.ev = st.model && SF.Sfx ? SF.Sfx.events(st.model) : []; sfxJump(tau || 0); }
+function sfxJump(tau) { snd.prevTau = tau; snd.j = 0; while (snd.j < snd.ev.length && snd.ev[snd.j].tau <= tau) snd.j++; }
+/** play every sound whose moment lies in (prevTau, tau]; anything else (a seek, a scrub) just moves the cursor */
+function sfxAdvance(tau, playing) {
+  if (!snd.ev.length) return;
+  if (!playing || tau < snd.prevTau || tau - snd.prevTau > 3) { sfxJump(tau); return; }
+  while (snd.j < snd.ev.length && snd.ev[snd.j].tau <= tau) { if (snd.ev[snd.j].tau > snd.prevTau) sfxPlay(snd.ev[snd.j]); snd.j++; }
+  snd.prevTau = tau;
+}
+function setSound(on) {
+  snd.on = on; if (on) audioResume();
+  if (snd.master) snd.master.gain.setTargetAtTime(on ? snd.vol : 0, snd.ac.currentTime, 0.03);
+  try { localStorage.setItem('sf.snd', on ? '1' : '0'); } catch (e) {}
+  $('tSnd').classList.toggle('on', on);
+}
+window.addEventListener('pointerdown', audioResume, true);
+window.addEventListener('keydown', audioResume, true);
+
+/* ---------------- canvas sizing ---------------- */
+function wantedScale() {
+  if (qs.has('scale')) return Math.max(0.5, Math.min(3, +qs.get('scale') || 1));
+  if (st.rec && st.rec.exporting) return 1;
+  const r = cv.getBoundingClientRect();
+  const dev = (r.width || 1920) * (window.devicePixelRatio || 1);
+  return dev > 2300 ? 2 : 1;
+}
+function makeCanvas(w, h) { const c = document.createElement('canvas'); c.width = Math.max(1, w | 0); c.height = Math.max(1, h | 0); return c; }
+function rebuildRenderer() {
+  if (!st.model) return;
+  st.S = wantedScale();
+  cv.width = SF.W * st.S; cv.height = SF.H * st.S;
+  st.r = new SF.Renderer(st.model, { makeCanvas, scale: st.S, colors: st.colors });
+  st.dirty = true;
+}
+function fitCanvas() {
+  const bar = document.body.classList.contains('rec') ? 0 : $('bar').offsetHeight;
+  const W = window.innerWidth, H = window.innerHeight - bar;
+  const s = Math.min(W / SF.W, H / SF.H);
+  cv.style.width = Math.floor(SF.W * s) + 'px'; cv.style.height = Math.floor(SF.H * s) + 'px';
+  stage.style.height = H + 'px';
+  st.dirty = true;
+}
+let resizeT = 0;
+window.addEventListener('resize', () => { fitCanvas(); clearTimeout(resizeT); resizeT = setTimeout(() => { if (st.model && wantedScale() !== st.S) rebuildRenderer(); }, 250); });
+
+/* ---------------- messages ---------------- */
+let msgT = 0;
+function toast(text, ms) {
+  const m = $('msg'); m.textContent = text; m.classList.add('on');
+  clearTimeout(msgT); msgT = setTimeout(() => m.classList.remove('on'), ms || 3500);
+}
+function showError(e) { console.error(e); toast('打不开：' + (e && e.message ? e.message : e), 8000); }
+
+/* ---------------- loading ---------------- */
+async function addBytes(name, u8, select) {
+  const item = { name, bytes: u8, model: null, method: '' };
+  st.items.push(item);
+  refreshList();
+  if (select) await selectItem(st.items.length - 1);
+}
+async function ensureModel(item) {
+  if (item.model) return item.model;
+  const { text, method } = await SF.bytesToText(item.bytes);
+  const raw = SF.parseReplay(text);
+  item.model = SF.buildModel(raw); item.method = method;
+  item.bytes = null;
+  return item.model;
+}
+async function selectItem(i) {
+  const item = st.items[i]; if (!item) return;
+  try {
+    $('loading').classList.add('on');
+    await new Promise(r => setTimeout(r, 16));
+    const m = await ensureModel(item);
+    st.cur = i; st.model = m;
+    st.tau = 0; st.target = null; st.playing = false; st.endTime = -1; st.zoom = 1; st.panX = st.panY = 0;
+    st.tps = st.tpsFixed || (m.P <= 2 ? 4 : 5);
+    $('speed').value = String(st.tps);
+    if (![...$('speed').options].some(o => o.value === String(st.tps))) { const o = document.createElement('option'); o.value = o.textContent = String(st.tps); $('speed').appendChild(o); $('speed').value = String(st.tps); }
+    rebuildRenderer();
+    sfxReset(0);
+    $('scrub').max = String(m.T);
+    $('list').value = String(i);
+    $('hint').classList.toggle('on', !st.rec);
+    $('empty').classList.remove('on');
+    const notes = [];
+    if (item.method === 'js-inflate') notes.push('这个浏览器没有 DecompressionStream，已用内置解压器读取 .gz');
+    for (const w of m.warnings) notes.push(w);
+    if (notes.length) toast(notes.join('；'), 7000);
+    updateUI(true);
+  } catch (e) { showError(e); }
+  finally { $('loading').classList.remove('on'); }
+}
+function refreshList() {
+  const l = $('list'); l.innerHTML = '';
+  st.items.forEach((it, i) => { const o = document.createElement('option'); o.value = String(i); o.textContent = it.name; l.appendChild(o); });
+  l.style.display = st.items.length ? '' : 'none';
+  if (st.cur >= 0) l.value = String(st.cur);
+}
+async function loadFiles(files) {
+  const arr = [...files];
+  arr.sort((a, b) => a.name.localeCompare(b.name));
+  let first = true;
+  for (const f of arr) {
+    try { const buf = new Uint8Array(await f.arrayBuffer()); await addBytes(f.name, buf, first); first = false; }
+    catch (e) { showError(e); }
+  }
+}
+$('file').addEventListener('change', e => { loadFiles(e.target.files); e.target.value = ''; });
+$('open').addEventListener('click', () => $('file').click());
+$('list').addEventListener('change', e => selectItem(+e.target.value));
+// drag & drop
+let dragN = 0;
+window.addEventListener('dragenter', e => { e.preventDefault(); dragN++; $('drop').classList.add('on'); });
+window.addEventListener('dragleave', e => { e.preventDefault(); if (--dragN <= 0) { dragN = 0; $('drop').classList.remove('on'); } });
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => { e.preventDefault(); dragN = 0; $('drop').classList.remove('on'); if (e.dataTransfer && e.dataTransfer.files.length) loadFiles(e.dataTransfer.files); });
+
+function b64ToBytes(b64) {
+  const s = atob(b64.replace(/\s+/g, '')); const u = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+  return u;
+}
+
+/* ---------------- playback controls ---------------- */
+function play() { if (!st.model) return; if (st.tau >= st.model.T - 1e-6) { st.tau = 0; st.endTime = -1; } st.target = null; st.playing = true; $('hint').classList.remove('on'); updateUI(true); }
+function pause() { st.playing = false; updateUI(true); }
+function toggle() { st.playing ? pause() : play(); }
+function seek(t, tween) {
+  if (!st.model) return;
+  t = Math.max(0, Math.min(st.model.T, t));
+  st.playing = false;
+  if (tween) st.target = t; else { st.tau = t; st.target = null; }
+  st.endTime = t >= st.model.T ? 3.5 : -1;
+  st.dirty = true; updateUI(true);
+}
+function step(n) { if (!st.model) return; const base = st.target != null ? st.target : st.tau; seek(n > 0 ? Math.floor(base + 1e-6) + n : Math.ceil(base - 1e-6) + n, true); }
+$('play').addEventListener('click', toggle);
+$('first').addEventListener('click', () => seek(0));
+$('last').addEventListener('click', () => seek(st.model ? st.model.T : 0));
+$('prev').addEventListener('click', () => step(-1));
+$('next').addEventListener('click', () => step(1));
+$('scrub').addEventListener('input', e => seek(+e.target.value));
+$('speed').addEventListener('change', e => { st.tps = +e.target.value; });
+function syncToggles() {
+  $('tLab').classList.toggle('on', st.labels);
+  $('tRoute').classList.toggle('on', st.routes);
+  $('tSnd').classList.toggle('on', snd.on);
+}
+$('tLab').addEventListener('click', () => { st.labels = !st.labels; syncToggles(); st.dirty = true; });
+$('tRoute').addEventListener('click', () => { st.routes = !st.routes; syncToggles(); st.dirty = true; });
+$('tSnd').addEventListener('click', () => setSound(!snd.on));
+$('vol').value = String(snd.vol);
+$('vol').addEventListener('input', e => { snd.vol = +e.target.value; try { localStorage.setItem('sf.vol', String(snd.vol)); } catch (er) {} if (!snd.on && snd.vol > 0) setSound(true); else if (snd.master) snd.master.gain.setTargetAtTime(snd.vol, snd.ac.currentTime, 0.03); });
+$('recBtn').addEventListener('click', () => startRecord(false));
+$('expBtn').addEventListener('click', () => exportVideo());
+
+function updateUI(force) {
+  const now = performance.now();
+  if (!force && now - st.lastUI < 80) return;
+  st.lastUI = now;
+  const m = st.model;
+  $('play').textContent = st.playing ? '❚❚' : '▶';
+  $('play').title = st.playing ? '暂停（空格）' : '播放（空格）';
+  if (m) {
+    $('scrub').value = String(st.tau);
+    const k = Math.min(m.T, Math.floor(st.tau + 1e-6));
+    $('turn').textContent = '回合 ' + k + ' / ' + m.T;
+  } else $('turn').textContent = '—';
+  syncToggles();
+}
+
+/* ---------------- record mode & export ---------------- */
+function startRecord(exporting) {
+  if (!st.model) { toast('先打开一个回放文件'); return null; }
+  st.rec = { t: 0, tl: SF.recordTimeline(st.model, { tps: recTps() }), done: false, exporting: !!exporting, wait: exporting ? 0 : 0.8 };
+  st.playing = false; st.hover = null; $('tip').classList.remove('on');
+  document.body.classList.add('rec');
+  $('hint').classList.remove('on');
+  if (!exporting && document.documentElement.requestFullscreen && !qs.has('record')) document.documentElement.requestFullscreen().catch(() => {});
+  if (exporting || wantedScale() !== st.S) rebuildRenderer();
+  fitCanvas();
+  window.__STARFLEET_DONE = false;
+  audioResume(); sfxJump(-1);
+  return st.rec;
+}
+function stopRecord() {
+  if (!st.rec) return;
+  const wasExport = st.rec.exporting;
+  st.rec = null;
+  document.body.classList.remove('rec');
+  if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+  fitCanvas();
+  if (wasExport || wantedScale() !== st.S) rebuildRenderer();
+  seek(st.model ? st.model.T : 0);
+}
+let recorder = null;
+function pickMime() {
+  if (typeof MediaRecorder === 'undefined') return null;
+  for (const t of ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9', 'video/webm', 'video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4'])
+    if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) return t;
+  return '';
+}
+function exportVideo() {
+  if (!st.model) { toast('先打开一个回放文件'); return; }
+  const mime = pickMime();
+  if (mime == null || !cv.captureStream) { toast('这个浏览器不支持直接导出视频，可以用录屏模式加录屏软件', 6000); return; }
+  const rec = startRecord(true);
+  if (!rec) return;
+  const stream = cv.captureStream(60);
+  const ac = audioInit();
+  if (ac && snd.on) {
+    if (!snd.dest) { snd.dest = ac.createMediaStreamDestination(); snd.master.connect(snd.dest); }
+    for (const t of snd.dest.stream.getAudioTracks()) stream.addTrack(t);
+  }
+  const chunks = [];
+  try { recorder = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 16e6, audioBitsPerSecond: 192e3 } : { videoBitsPerSecond: 16e6 }); }
+  catch (e) { stopRecord(); showError(e); return; }
+  recorder.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  recorder.onstop = () => {
+    $('expov').classList.remove('on');
+    if (!chunks.length) { toast('没有录到画面'); return; }
+    const type = recorder.mimeType || mime || 'video/webm';
+    const blob = new Blob(chunks, { type });
+    const m = st.model, ext = /mp4/.test(type) ? 'mp4' : 'webm';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'starfleet_' + m.mode + '_seed' + m.seed + '_' + m.names.join('-vs-').replace(/[^\w\-一-龥]+/g, '_').slice(0, 60) + '.' + ext;
+    document.body.appendChild(a); a.click(); a.remove();
+    toast('视频已导出：' + a.download, 6000);
+    recorder = null;
+  };
+  rec.onDone = () => { setTimeout(() => { if (recorder && recorder.state !== 'inactive') recorder.stop(); stopRecord(); }, 200); };
+  rec.onAbort = () => { chunks.length = 0; if (recorder && recorder.state !== 'inactive') recorder.stop(); };
+  $('expov').classList.add('on');
+  recorder.start(500);
+}
+document.addEventListener('fullscreenchange', () => fitCanvas());
+
+/* ---------------- map interaction ---------------- */
+function toLogical(e) {
+  const r = cv.getBoundingClientRect();
+  return { x: (e.clientX - r.left) / r.width * SF.W, y: (e.clientY - r.top) / r.height * SF.H };
+}
+function inMap(p) { const L = st.r && st.r.layout.map; return L && p.x >= L.x && p.x <= L.x + L.w && p.y >= L.y && p.y <= L.y + L.h; }
+let drag = null;
+cv.addEventListener('mousemove', e => {
+  if (!st.r || st.rec) return;
+  const p = toLogical(e);
+  if (drag) { st.panX = drag.px + (p.x - drag.x); st.panY = drag.py + (p.y - drag.y); st.dirty = true; return; }
+  const ck = st.r.chartHit ? st.r.chartHit(p.x, p.y) : null;
+  if (ck !== st.chartHover) { st.chartHover = ck; st.dirty = true; }
+  cv.classList.toggle('chart', ck != null);
+  if (st.chartDrag && ck != null) { seek(ck, false); }
+  const h = inMap(p) ? st.r.pick(p.x, p.y, st.tau, view()) : null;
+  const same = (h && st.hover && h.kind === st.hover.kind && (h.kind === 'planet' ? h.i === st.hover.i : h.f === st.hover.f)) || (!h && !st.hover);
+  if (!same) { st.hover = h; st.dirty = true; }
+  const tip = $('tip');
+  if (h) {
+    const c = st.r.info(h, st.tau);
+    const col = c.owner >= 0 ? (st.colors && st.colors[c.owner] || PALETTE[c.owner]) : '#857E72';
+    tip.innerHTML = '<b style="color:' + col + '">' + escapeHtml(c.title) + '</b>' + c.lines.map(l => '<br>' + escapeHtml(l)).join('');
+    const sr = stage.getBoundingClientRect();
+    tip.style.left = (e.clientX - sr.left + 14) + 'px'; tip.style.top = (e.clientY - sr.top + 14) + 'px';
+    tip.classList.add('on');
+  } else tip.classList.remove('on');
+});
+cv.addEventListener('mouseleave', () => { st.hover = null; st.chartHover = null; st.chartDrag = false; $('tip').classList.remove('on'); st.dirty = true; drag = null; });
+cv.addEventListener('mousedown', e => {
+  if (!st.r || st.rec) return; const p = toLogical(e);
+  const ck = st.r.chartHit ? st.r.chartHit(p.x, p.y) : null;
+  if (ck != null) { st.chartDrag = true; seek(ck, true); return; }
+  if (!inMap(p)) return; drag = { x: p.x, y: p.y, px: st.panX, py: st.panY }; cv.classList.add('drag'); });
+window.addEventListener('mouseup', () => { drag = null; st.chartDrag = false; cv.classList.remove('drag'); });
+cv.addEventListener('dblclick', () => { st.zoom = 1; st.panX = st.panY = 0; st.dirty = true; });
+cv.addEventListener('wheel', e => {
+  if (!st.r || st.rec) return;
+  const p = toLogical(e); if (!inMap(p)) return;
+  e.preventDefault();
+  const L = st.r.layout.map, cx = L.x + L.w / 2, cy = L.y + L.h / 2;
+  const z0 = st.zoom, z1 = Math.max(1, Math.min(8, z0 * Math.exp(-e.deltaY * 0.0015)));
+  const ox = cx + st.panX, oy = cy + st.panY;
+  st.panX = p.x - (p.x - ox) * (z1 / z0) - cx; st.panY = p.y - (p.y - oy) * (z1 / z0) - cy;
+  if (z1 === 1) { st.panX = st.panY = 0; }
+  st.zoom = z1; st.dirty = true;
+}, { passive: false });
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+/* ---------------- keyboard ---------------- */
+const SPEEDS = [1, 2, 3, 4, 5, 6, 8, 12, 20];
+window.addEventListener('keydown', e => {
+  if (e.target && (e.target.tagName === 'INPUT' && e.target.type !== 'range' || e.target.tagName === 'SELECT')) return;
+  if (st.rec) { if (e.key === 'Escape') { if (st.rec.onAbort) st.rec.onAbort(); stopRecord(); } return; }
+  const k = e.key;
+  if (k === ' ') { e.preventDefault(); toggle(); }
+  else if (k === 'ArrowRight') { e.preventDefault(); step(e.shiftKey ? 10 : 1); }
+  else if (k === 'ArrowLeft') { e.preventDefault(); step(e.shiftKey ? -10 : -1); }
+  else if (k === 'Home') seek(0);
+  else if (k === 'End') seek(st.model ? st.model.T : 0);
+  else if (k === 'ArrowUp' || k === 'ArrowDown') {
+    e.preventDefault();
+    let i = SPEEDS.indexOf(st.tps); if (i < 0) i = 2;
+    i = Math.max(0, Math.min(SPEEDS.length - 1, i + (k === 'ArrowUp' ? 1 : -1)));
+    st.tps = SPEEDS[i]; $('speed').value = String(st.tps); toast('速度 ' + st.tps + ' 回合/秒', 1200);
+  }
+  else if (k === 'r' || k === 'R') startRecord(false);
+  else if (k === 'n' || k === 'N') $('tLab').click();
+  else if (k === 'm' || k === 'M') { setSound(!snd.on); toast(snd.on ? '音效开' : '音效关', 1000); }
+  else if (k === 'o' || k === 'O') $('tRoute').click();
+  else if (k === 'f' || k === 'F') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); }
+  else if (k === '0') { st.zoom = 1; st.panX = st.panY = 0; st.dirty = true; }
+  else if (k === '?' || k === 'h' || k === 'H') $('help').classList.toggle('on');
+});
+$('helpBtn').addEventListener('click', () => $('help').classList.toggle('on'));
+$('help').addEventListener('click', () => $('help').classList.remove('on'));
+
+/* ---------------- main loop ---------------- */
+function view() {
+  return { tau: st.tau, zoom: st.zoom, panX: st.panX, panY: st.panY, tps: st.tps, routes: st.routes, labels: st.labels,
+    endTime: st.endTime, intro: 0, reveal: false, hover: st.hover, chartHover: st.chartHover };
+}
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.1, Math.max(0, (now - last) / 1000)); last = now;
+  if (st.r && st.model) {
+    const m = st.model;
+    if (st.rec) {
+      const rc = st.rec;
+      if (rc.wait > 0) { rc.wait -= dt; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#F0EBE1'; ctx.fillRect(0, 0, cv.width, cv.height); }
+      else {
+        if (!rc.done) rc.t += dt;
+        if (rc.t >= rc.tl.total && !rc.done) { rc.done = true; rc.t = rc.tl.total; window.__STARFLEET_DONE = true; if (rc.onDone) rc.onDone(); }
+        const s = rc.tl.at(rc.t);
+        sfxAdvance(s.intro > 0 && s.tau === 0 ? -1 : s.tau, true);
+        st.r.render(ctx, { tau: s.tau, endTime: s.endTime, intro: s.intro, introT: s.introT, tps: rc.tl.tps || recTps(), routes: st.routes, labels: st.labels, reveal: true, recording: true });
+        if (rc.exporting) $('expov').textContent = '正在导出视频 ' + rc.t.toFixed(1) + ' / ' + rc.tl.total.toFixed(1) + ' 秒 · 请让这个标签页保持在前台 · Esc 取消';
+      }
+    } else {
+      let changed = st.dirty;
+      if (st.playing) {
+        st.tau += dt * st.tps;
+        if (st.tau >= m.T) { st.tau = m.T; st.endTime = Math.max(0, st.endTime < 0 ? 0 : st.endTime + dt); }
+        changed = true;
+      } else if (st.target != null) {
+        const d = st.target - st.tau, sp = Math.max(6, Math.abs(d) * 8) * dt;
+        if (Math.abs(d) <= sp) { st.tau = st.target; st.target = null; } else st.tau += Math.sign(d) * sp;
+        changed = true;
+      } else if (st.tau >= m.T && st.endTime >= 0 && st.endTime < 8) { st.endTime += dt; changed = true; }
+      sfxAdvance(st.tau, st.playing);
+      if (changed || now - (st.lastDraw || 0) > 250) {
+        st.r.render(ctx, view());
+        st.lastDraw = now; st.dirty = false;
+      }
+      updateUI(false);
+    }
+  }
+  requestAnimationFrame(frame);
+}
+
+/* ---------------- automation hook (deterministic capture by external tools) ---------------- */
+window.starfleet = {
+  loadBytes: (u8, name) => addBytes(name || 'replay', u8, true),
+  model: () => st.model,
+  renderer: () => st.r,
+  /** Render the scripted video timeline at time t seconds; returns the total length in seconds. */
+  renderAt: (t) => { if (!st.r) return 0; const tl = SF.recordTimeline(st.model, { tps: recTps() }); const s = tl.at(t); st.r.render(ctx, Object.assign({ tps: recTps(), routes: st.routes, labels: st.labels, reveal: true, recording: true }, s)); return tl.total; },
+  state: () => ({ tau: st.tau, playing: st.playing, tps: st.tps, rec: !!st.rec, sound: snd.on, items: st.items.map(i => i.name), cur: st.cur, hover: st.hover && st.hover.kind }),
+  startRecord: () => startRecord(false),
+};
+
+/* ---------------- boot ---------------- */
+async function boot() {
+  fitCanvas();
+  requestAnimationFrame(frame);
+  // draw an idle title on the canvas until something is loaded
+  ctx.fillStyle = '#F0EBE1'; ctx.fillRect(0, 0, cv.width, cv.height);
+  const demos = [];
+  for (const id of ['demo-duel', 'demo-ffa']) {
+    const el = $(id);
+    if (el && el.textContent.trim().length > 100) demos.push({ name: el.getAttribute('data-name') || id, b64: el.textContent });
+  }
+  const src = qs.get('src');
+  try {
+    if (src) {
+      const res = await fetch(src);
+      if (!res.ok) throw new Error('读取 ' + src + ' 失败：HTTP ' + res.status);
+      await addBytes(src.split('/').pop() || 'replay', new Uint8Array(await res.arrayBuffer()), true);
+    }
+    const want = qs.get('demo');
+    const order = want === 'ffa' ? demos.slice().reverse() : demos;
+    for (let i = 0; i < order.length; i++) await addBytes(order[i].name, b64ToBytes(order[i].b64), !src && i === 0);
+  } catch (e) { showError(e); }
+  if (!st.items.length) $('empty').classList.add('on');
+  if (qs.get('record') === '1' && st.model) startRecord(false);
+  else if (qs.get('autoplay') === '1' && st.model) play();
+}
+boot();
+})();
+
+</script>
+</body>
+</html>

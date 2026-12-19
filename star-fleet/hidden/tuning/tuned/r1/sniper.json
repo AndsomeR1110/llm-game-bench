@@ -1,0 +1,24 @@
+{
+ "over": {
+  "neutral_early": 100,
+  "enemy_max_frac": 0.5,
+  "snipe_window": 1,
+  "margin": 1,
+  "safe_margin": 2,
+  "gather": 3
+ },
+ "fitness": 0.5541499999999999,
+ "per": {
+  "ace": 0.15,
+  "rush": 0.8833,
+  "expand": 0.2833,
+  "turtle": 0.9
+ },
+ "rules": {},
+ "opps": [
+  "ace",
+  "rush",
+  "expand",
+  "turtle"
+ ]
+}

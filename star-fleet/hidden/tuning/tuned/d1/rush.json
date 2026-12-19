@@ -1,0 +1,19 @@
+{
+ "over": {
+  "rush_neutral_k": 0
+ },
+ "fitness": 0.375,
+ "per": {
+  "ace": 0.1667,
+  "expand": 0.6167,
+  "turtle": 0.3333,
+  "sniper": 0.3833
+ },
+ "rules": {},
+ "opps": [
+  "ace",
+  "expand",
+  "turtle",
+  "sniper"
+ ]
+}

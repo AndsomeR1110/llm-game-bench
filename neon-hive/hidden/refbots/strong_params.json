@@ -1,0 +1,22 @@
+{
+  "note": "HIDDEN. Rules v2 strong level: v1 strong params (strong_params_v1.json) with def_frac=def_sum_frac=0, then coordinate search (hidden/tuning/coord.py): weakspot 0.675, push_frac 0.8068. Held-out (seeds 900001-900100, in process): 86% vs v1 strong, 100% vs medium, drift and weak.",
+  "params": {
+    "def_frac": 0.0,
+    "def_sum_frac": 0.0,
+    "margin_frac": 0.2262,
+    "margin_abs": 1.2438,
+    "w_neutral": 2.6293,
+    "w_enemy": 4.9947,
+    "w_energy": 5.0794,
+    "cost_offset": 0.6717,
+    "push_frac": 0.8068,
+    "neutral_cost": 4.7845,
+    "energy_front_bonus": 0.5477,
+    "weakspot": 0.675,
+    "flow_frac": 1.0,
+    "keep_interior": 0.0,
+    "evac_lead": 1.4944,
+    "front_share": 0.3758,
+    "ahead_aggr": 0.5454
+  }
+}

@@ -1,0 +1,23 @@
+{
+ "over": {
+  "reserve": 0.4,
+  "dist_cost": 6.0,
+  "margin_frac": 0.0,
+  "front_hold": 0.8,
+  "gather": 3
+ },
+ "fitness": 0.654175,
+ "per": {
+  "ace": 0.2667,
+  "rush": 0.7333,
+  "expand": 0.7,
+  "sniper": 0.9167
+ },
+ "rules": {},
+ "opps": [
+  "ace",
+  "rush",
+  "expand",
+  "sniper"
+ ]
+}

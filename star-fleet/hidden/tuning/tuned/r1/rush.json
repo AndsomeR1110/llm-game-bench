@@ -1,0 +1,19 @@
+{
+ "over": {
+  "feed_min": 5
+ },
+ "fitness": 0.28335,
+ "per": {
+  "ace": 0.0333,
+  "expand": 0.5167,
+  "turtle": 0.2667,
+  "sniper": 0.3167
+ },
+ "rules": {},
+ "opps": [
+  "ace",
+  "expand",
+  "turtle",
+  "sniper"
+ ]
+}

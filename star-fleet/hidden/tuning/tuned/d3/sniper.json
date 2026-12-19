@@ -1,0 +1,23 @@
+{
+ "over": {
+  "enemy_max_frac": 0.5,
+  "snipe_window": 3,
+  "reserve": 0.1,
+  "margin": 1,
+  "gather": 2
+ },
+ "fitness": 0.383325,
+ "per": {
+  "ace": 0.1833,
+  "rush": 0.7167,
+  "expand": 0.45,
+  "turtle": 0.1833
+ },
+ "rules": {},
+ "opps": [
+  "ace",
+  "rush",
+  "expand",
+  "turtle"
+ ]
+}

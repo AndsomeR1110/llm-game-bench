@@ -1,0 +1,32 @@
+{
+ "over": {
+  "margin": 0,
+  "margin_frac": 0.0,
+  "reserve": 0.25,
+  "value_turns": 30,
+  "dist_cost": 2.0,
+  "enemy_w": 2.5,
+  "front_hold": 0.6,
+  "verify": false,
+  "snipe": true,
+  "snipe_window": 5,
+  "safe_margin": 0,
+  "horizon": 60
+ },
+ "fitness": 0.77,
+ "per": {
+  "ace": 0.5,
+  "tuned:r1/rush": 0.9667,
+  "tuned:r1/expand": 0.85,
+  "tuned:r1/turtle": 0.6833,
+  "tuned:r1/sniper": 0.85
+ },
+ "rules": {},
+ "opps": [
+  "ace",
+  "tuned:r1/rush",
+  "tuned:r1/expand",
+  "tuned:r1/turtle",
+  "tuned:r1/sniper"
+ ]
+}

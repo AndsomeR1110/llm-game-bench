@@ -1,0 +1,17 @@
+{
+ "over": {},
+ "fitness": 0.7,
+ "per": {
+  "ace": 0.15,
+  "rush": 0.6667,
+  "turtle": 0.9833,
+  "sniper": 1.0
+ },
+ "rules": {},
+ "opps": [
+  "ace",
+  "rush",
+  "turtle",
+  "sniper"
+ ]
+}

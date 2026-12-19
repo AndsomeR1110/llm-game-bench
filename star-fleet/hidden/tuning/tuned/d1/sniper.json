@@ -1,0 +1,22 @@
+{
+ "over": {
+  "snipe_window": 8,
+  "enemy_w": 1.5,
+  "safe_margin": -2,
+  "gather": 3
+ },
+ "fitness": 0.37917500000000004,
+ "per": {
+  "ace": 0.15,
+  "rush": 0.7,
+  "expand": 0.2,
+  "turtle": 0.4667
+ },
+ "rules": {},
+ "opps": [
+  "ace",
+  "rush",
+  "expand",
+  "turtle"
+ ]
+}

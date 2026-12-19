@@ -1,0 +1,35 @@
+{
+ "over": {
+  "margin": 0,
+  "margin_frac": 0.0,
+  "reserve": 0.1,
+  "value_turns": 30,
+  "dist_cost": 2.0,
+  "enemy_w": 4.0,
+  "front_hold": 0.0,
+  "verify": false,
+  "snipe": false,
+  "snipe_window": 1,
+  "safe_margin": -2,
+  "horizon": 30,
+  "gather": 5,
+  "feed": 0.5,
+  "home_bias": 0.0
+ },
+ "fitness": 0.72336,
+ "per": {
+  "ace": 0.65,
+  "tuned:d1/rush": 0.6667,
+  "tuned:d1/expand": 0.7167,
+  "tuned:d1/turtle": 0.6667,
+  "tuned:d1/sniper": 0.9167
+ },
+ "rules": {},
+ "opps": [
+  "ace",
+  "tuned:d1/rush",
+  "tuned:d1/expand",
+  "tuned:d1/turtle",
+  "tuned:d1/sniper"
+ ]
+}

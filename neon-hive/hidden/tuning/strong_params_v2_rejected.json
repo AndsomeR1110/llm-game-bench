@@ -1,0 +1,23 @@
+{
+  "note": "HIDDEN. Tuned by hidden/tuning/tune.py (self-play ES).",
+  "generation": 39,
+  "params": {
+    "def_frac": 0.0027,
+    "def_sum_frac": 0.0002,
+    "margin_frac": 0.2265,
+    "margin_abs": 1.7487,
+    "w_neutral": 2.9382,
+    "w_enemy": 5.0752,
+    "w_energy": 7.7763,
+    "cost_offset": 1.6397,
+    "push_frac": 0.871,
+    "neutral_cost": 5.7963,
+    "energy_front_bonus": 0.3394,
+    "weakspot": 0.2773,
+    "flow_frac": 0.8323,
+    "keep_interior": 0.2895,
+    "evac_lead": 1.1124,
+    "front_share": 0.6134,
+    "ahead_aggr": 0.6334
+  }
+}

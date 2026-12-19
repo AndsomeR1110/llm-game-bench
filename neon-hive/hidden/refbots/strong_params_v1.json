@@ -1,0 +1,23 @@
+{
+  "note": "HIDDEN. Phase-1 self-play tuned parameters (hidden/tuning/tune.py), then flow_frac=1, keep_interior=0, weakspot=0 reset by hand after held-out checks against the weak bot.",
+  "generation": 69,
+  "params": {
+    "def_frac": 0.0007,
+    "def_sum_frac": 0.0004,
+    "margin_frac": 0.2262,
+    "margin_abs": 1.2438,
+    "w_neutral": 2.6293,
+    "w_enemy": 4.9947,
+    "w_energy": 5.0794,
+    "cost_offset": 0.6717,
+    "push_frac": 0.8443,
+    "neutral_cost": 4.7845,
+    "energy_front_bonus": 0.5477,
+    "weakspot": 0.0,
+    "flow_frac": 1.0,
+    "keep_interior": 0.0,
+    "evac_lead": 1.4944,
+    "front_share": 0.3758,
+    "ahead_aggr": 0.5454
+  }
+}

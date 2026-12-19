@@ -1,0 +1,3089 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>霓虹蜂巢 · 回放播放器</title>
+<style>
+  :root { --bg: #F0EBE1; --card: #FAF7F1; --fg: #25231F; --dim: #857E72; --line: #DCD5C8; --acc: #25231F; --red: #A8473A; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden;
+    font: 14px/1.4 Inter,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",system-ui,sans-serif; }
+  #stage { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; }
+  #cv { display: block; background: var(--bg); cursor: crosshair; }
+  #cv.drag { cursor: grabbing; }
+  #cv.chart { cursor: pointer; }
+  body.rec #cv { cursor: none; }
+  body.rec #bar { display: none; }
+  #bar { position: fixed; left: 0; right: 0; bottom: 0; height: 52px; display: flex; align-items: center; gap: 8px; padding: 0 12px;
+    background: var(--card); border-top: 1px solid var(--line); user-select: none; }
+  button, select { font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+    height: 32px; padding: 0 10px; cursor: pointer; }
+  button:hover, select:hover { border-color: var(--dim); background: #fff; }
+  select option { background: var(--card); }
+  button.ic { width: 34px; padding: 0; }
+  #play { width: 44px; color: var(--card); background: var(--acc); border-color: var(--acc); font-weight: 700; }
+  button.tg { color: var(--dim); }
+  button.tg.on { color: var(--fg); border-color: var(--fg); }
+  #scrub { flex: 1; min-width: 80px; accent-color: var(--acc); }
+  #vol { width: 70px; accent-color: var(--acc); }
+  #turn { min-width: 104px; text-align: right; font-variant-numeric: tabular-nums; color: var(--dim); }
+  #list { max-width: 230px; }
+  .sep { width: 1px; height: 26px; background: var(--line); }
+  #recBtn { border-color: var(--red); color: var(--red); }
+  #recBtn:hover { background: #F6E9E4; }
+  #tip { position: absolute; pointer-events: none; padding: 6px 10px; background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+    font-size: 13px; opacity: 0; transition: opacity .1s; white-space: nowrap; box-shadow: 0 2px 8px rgba(60,50,30,.12); }
+  #tip.on { opacity: 1; }
+  .ov { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; pointer-events: none; }
+  .ov.on { display: flex; }
+  #drop { background: rgba(240,235,225,.85); border: 2px dashed var(--fg); font-size: 26px; color: var(--fg); }
+  #empty { flex-direction: column; gap: 14px; color: var(--dim); text-align: center; pointer-events: auto; }
+  #empty h1 { margin: 0; font: 800 48px Inter,system-ui,sans-serif; color: var(--fg); letter-spacing: .06em; }
+  #empty h2 { margin: 0; font-weight: 600; color: var(--fg); }
+  #empty button { height: 40px; padding: 0 22px; font-size: 16px; }
+  #hint { align-items: flex-end; padding-bottom: 12%; }
+  #hint span { background: var(--card); border: 1px solid var(--line); padding: 10px 18px; border-radius: 10px; color: var(--fg); font-size: 16px; box-shadow: 0 2px 10px rgba(60,50,30,.12); }
+  #loading { background: rgba(240,235,225,.6); font-size: 18px; color: var(--fg); }
+  #msg { position: fixed; left: 50%; top: 16px; transform: translateX(-50%); max-width: 80vw; padding: 9px 16px; border-radius: 9px;
+    background: var(--card); border: 1px solid #C9A86A; color: var(--fg); opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 5; box-shadow: 0 2px 10px rgba(60,50,30,.15); }
+  #msg.on { opacity: 1; }
+  #expov { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); padding: 8px 14px; border-radius: 8px; background: var(--red);
+    color: #fff; display: none; z-index: 6; font-size: 14px; }
+  #expov.on { display: block; }
+  #help { position: fixed; inset: 0; background: rgba(240,235,225,.85); display: none; align-items: center; justify-content: center; z-index: 7; }
+  #help.on { display: flex; }
+  #help div { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 22px 28px; max-width: 660px; line-height: 1.9; box-shadow: 0 4px 20px rgba(60,50,30,.15); }
+  #help kbd { display: inline-block; min-width: 26px; text-align: center; padding: 0 6px; border: 1px solid var(--line); border-radius: 5px; background: #fff; font-family: inherit; }
+  body.paper .neonOnly { display: none; }
+  @media (max-width: 900px) { #list, .opt, .sep { display: none; } }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="cv" width="1920" height="1080"></canvas>
+  <div id="tip"></div>
+  <div class="ov" id="drop">松开鼠标载入回放</div>
+  <div class="ov" id="loading">正在读取回放…</div>
+  <div class="ov" id="hint"><span>空格播放 · ← → 逐回合 · R 录屏模式 · 也可以把回放文件拖进来</span></div>
+  <div class="ov" id="empty">
+    <h1>NEON HIVE</h1>
+    <h2>霓虹蜂巢 · 回放播放器</h2>
+    <div>把回放文件（.jsonl 或 .jsonl.gz）拖到这里，或者</div>
+    <div><button onclick="document.getElementById('file').click()">选择回放文件</button></div>
+  </div>
+</div>
+<div id="bar">
+  <button id="open" title="打开回放文件（可多选）">打开回放</button>
+  <select id="list" title="已载入的回放" style="display:none"></select>
+  <div class="sep"></div>
+  <button class="ic" id="first" title="回到开头（Home）">⏮</button>
+  <button class="ic" id="prev" title="上一回合（←）">◀</button>
+  <button id="play" title="播放（空格）">▶</button>
+  <button class="ic" id="next" title="下一回合（→）">▶︎|</button>
+  <button class="ic" id="last" title="跳到结尾（End）">⏭</button>
+  <input type="range" id="scrub" min="0" max="1" step="0.01" value="0" title="拖动定位">
+  <span id="turn">—</span>
+  <select id="speed" title="速度（↑ ↓）">
+    <option value="1">1 回合/秒</option><option value="2">2 回合/秒</option><option value="3">3 回合/秒</option><option value="4">4 回合/秒</option>
+    <option value="5">5 回合/秒</option><option value="6">6 回合/秒</option><option value="8">8 回合/秒</option><option value="12">12 回合/秒</option><option value="20">20 回合/秒</option>
+  </select>
+  <select id="cam" class="opt" title="镜头（C）"><option value="fixed">固定镜头</option><option value="storm">跟随塌陷</option></select>
+  <button class="tg opt" id="tNum" title="格子上的兵力数字（N）">数字</button>
+  <button class="tg opt" id="tOrd" title="行军轨迹（O）">行军</button>
+  <button class="tg opt neonOnly" id="tBloom" title="辉光（B）">辉光</button>
+  <button class="tg opt" id="tSnd" title="音效开关（M）">音效</button>
+  <input type="range" id="vol" class="opt" min="0" max="1" step="0.05" value="0.7" title="音量">
+  <div class="sep"></div>
+  <button id="recBtn" title="全屏自动播放整局，没有界面，适合录屏（R，Esc 退出）">● 录屏模式</button>
+  <button id="expBtn" class="opt" title="在浏览器里把整局录成 1920×1080 视频文件">导出视频</button>
+  <button class="ic" id="helpBtn" title="快捷键">?</button>
+</div>
+<div id="msg"></div>
+<div id="expov"></div>
+<div id="help"><div>
+  <b>快捷键</b><br>
+  <kbd>空格</kbd> 播放 / 暂停　<kbd>←</kbd><kbd>→</kbd> 上一 / 下一回合（按住 Shift 跳 10 回合）　<kbd>Home</kbd><kbd>End</kbd> 开头 / 结尾<br>
+  <kbd>↑</kbd><kbd>↓</kbd> 调速度　<kbd>C</kbd> 固定镜头 / 跟随塌陷　<kbd>N</kbd> 兵力数字　<kbd>O</kbd> 行军路线　<kbd>M</kbd> 音效开关<br>
+  <kbd>R</kbd> 录屏模式（全屏自动播放整局：片头 → 对局 → 结算，<kbd>Esc</kbd> 退出）　<kbd>F</kbd> 全屏<br>
+  地图上滚轮缩放、拖动平移，双击或 <kbd>0</kbd> 复位；鼠标悬停看格子详情。点下方胜率曲线（或拖着走）跳到那个回合，圆点和红三角是关键时刻。<br>
+  <b>网址参数</b>：<code>?record=1</code> 载入后直接进录屏模式，<code>tps=4</code> 固定速度，<code>cam=fixed</code> 固定镜头，<code>scale=2</code> 输出 3840×2160，
+  <code>colors=3F6A9E,B85C45,5E8B5A,B58A3C</code> 换配色，<code>style=neon</code> 换回旧的发光画面，<code>board=3d</code> 换回立体柱子，<code>sound=0</code> 默认静音，<code>src=回放地址</code> 从同一网站读回放，<code>demo=ffa</code> 先放 4 人示例。
+</div></div>
+<input type="file" id="file" multiple accept=".gz,.jsonl,.json,.txt,application/gzip" hidden>
+<script type="application/octet-stream" id="demo-duel" data-name=""></script>
+<script type="application/octet-stream" id="demo-ffa" data-name=""></script>
+<script>
+/* Neon Hive replay viewer: core (no DOM). Parsing, gzip fallback, model, renderer.
+ * Runs in the browser (inlined into neonhive_viewer.html) and in Node (tools/render.js). */
+(function (root) {
+'use strict';
+const NH = {};
+NH.VERSION = '1.0.0';
+const SQ3 = Math.sqrt(3);
+const TAU = Math.PI * 2;
+
+/* ------------------------------------------------------------------ palette */
+NH.DEFAULT_COLORS = ['#25E8FF', '#FF3FD0', '#A6FF3A', '#FFB22E', '#8C7BFF', '#FF7A59', '#3AFFB4', '#F0F0F0'];
+function hexToRgb(h) {
+  h = String(h).replace('#', '');
+  if (h.length === 3) h = h.split('').map(c => c + c).join('');
+  const v = parseInt(h, 16);
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+}
+function rgba(c, a) { return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + (+a).toFixed(3) + ')'; }
+function mix(a, b, t) { return [a[0] + (b[0] - a[0]) * t | 0, a[1] + (b[1] - a[1]) * t | 0, a[2] + (b[2] - a[2]) * t | 0]; }
+NH.hexToRgb = hexToRgb;
+
+/* ------------------------------------------------------------------ easing */
+const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const easeInOut = t => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+const easeOut = t => 1 - Math.pow(1 - t, 3);
+
+/* ------------------------------------------------------------------ gzip (fallback inflater, used when DecompressionStream is missing) */
+const LBASE = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
+const LEXT = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
+const DBASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
+const DEXT = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
+const CLORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+function huff(lengths, n) {
+  const count = new Uint16Array(16), sym = new Uint16Array(n), offs = new Uint16Array(16);
+  for (let i = 0; i < n; i++) count[lengths[i]]++;
+  count[0] = 0;
+  for (let l = 1; l < 15; l++) offs[l + 1] = offs[l] + count[l];
+  for (let i = 0; i < n; i++) if (lengths[i]) sym[offs[lengths[i]]++] = i;
+  return { count, sym };
+}
+let FIXED = null;
+function fixedTables() {
+  if (FIXED) return FIXED;
+  const l = new Uint8Array(288);
+  for (let i = 0; i < 144; i++) l[i] = 8;
+  for (let i = 144; i < 256; i++) l[i] = 9;
+  for (let i = 256; i < 280; i++) l[i] = 7;
+  for (let i = 280; i < 288; i++) l[i] = 8;
+  const d = new Uint8Array(30).fill(5);
+  FIXED = { lit: huff(l, 288), dist: huff(d, 30) };
+  return FIXED;
+}
+/** Inflate raw deflate data starting at `start`; returns {out, end}. */
+function inflateRaw(data, start, sizeHint) {
+  let inpos = start, bitbuf = 0, bitcnt = 0;
+  let out = new Uint8Array(Math.max(1 << 16, sizeHint || data.length * 5)), outlen = 0;
+  const need = n => { while (bitcnt < n) { if (inpos >= data.length) throw new Error('gzip 数据被截断'); bitbuf |= data[inpos++] << bitcnt; bitcnt += 8; } };
+  const bits = n => { need(n); const v = bitbuf & ((1 << n) - 1); bitbuf >>>= n; bitcnt -= n; return v; };
+  const grow = n => { if (outlen + n > out.length) { let nl = out.length * 2; while (nl < outlen + n) nl *= 2; const o = new Uint8Array(nl); o.set(out.subarray(0, outlen)); out = o; } };
+  const decode = h => {
+    let code = 0, first = 0, index = 0;
+    for (let len = 1; len < 16; len++) {
+      if (bitcnt < 1) need(1);
+      code |= bitbuf & 1; bitbuf >>>= 1; bitcnt--;
+      const c = h.count[len];
+      if (code - c < first) return h.sym[index + (code - first)];
+      index += c; first += c; first <<= 1; code <<= 1;
+    }
+    throw new Error('gzip 数据损坏（哈夫曼码无效）');
+  };
+  let last;
+  do {
+    last = bits(1);
+    const type = bits(2);
+    if (type === 0) {
+      bitbuf = 0; bitcnt = 0;
+      if (inpos + 4 > data.length) throw new Error('gzip 数据被截断');
+      const len = data[inpos] | (data[inpos + 1] << 8); inpos += 4;
+      if (inpos + len > data.length) throw new Error('gzip 数据被截断');
+      grow(len); out.set(data.subarray(inpos, inpos + len), outlen); outlen += len; inpos += len;
+      continue;
+    }
+    let lit, dist;
+    if (type === 1) { const f = fixedTables(); lit = f.lit; dist = f.dist; }
+    else if (type === 2) {
+      const nlen = bits(5) + 257, ndist = bits(5) + 1, ncode = bits(4) + 4;
+      const cl = new Uint8Array(19);
+      for (let i = 0; i < ncode; i++) cl[CLORDER[i]] = bits(3);
+      const ch = huff(cl, 19);
+      const lens = new Uint8Array(nlen + ndist);
+      for (let i = 0; i < nlen + ndist;) {
+        const s = decode(ch);
+        if (s < 16) lens[i++] = s;
+        else {
+          let rep, val = 0;
+          if (s === 16) { if (i === 0) throw new Error('gzip 数据损坏'); val = lens[i - 1]; rep = 3 + bits(2); }
+          else if (s === 17) rep = 3 + bits(3);
+          else rep = 11 + bits(7);
+          if (i + rep > nlen + ndist) throw new Error('gzip 数据损坏');
+          while (rep--) lens[i++] = val;
+        }
+      }
+      lit = huff(lens.subarray(0, nlen), nlen);
+      dist = huff(lens.subarray(nlen), ndist);
+    } else throw new Error('gzip 数据损坏（块类型无效）');
+    for (;;) {
+      let s = decode(lit);
+      if (s < 256) { if (outlen >= out.length) grow(1); out[outlen++] = s; }
+      else if (s === 256) break;
+      else {
+        s -= 257;
+        if (s >= 29) throw new Error('gzip 数据损坏');
+        const len = LBASE[s] + bits(LEXT[s]);
+        const ds = decode(dist);
+        if (ds >= 30) throw new Error('gzip 数据损坏');
+        const d = DBASE[ds] + bits(DEXT[ds]);
+        if (d > outlen) throw new Error('gzip 数据损坏（回溯距离越界）');
+        grow(len);
+        for (let i = 0; i < len; i++) { out[outlen] = out[outlen - d]; outlen++; }
+      }
+    }
+  } while (!last);
+  return { out: out.subarray(0, outlen), end: inpos };
+}
+NH.isGzip = u8 => u8.length > 2 && u8[0] === 0x1f && u8[1] === 0x8b;
+/** Pure-JS gunzip (handles multi-member files). */
+NH.gunzipJS = function (u8) {
+  const parts = []; let pos = 0, total = 0;
+  while (pos + 10 <= u8.length && u8[pos] === 0x1f && u8[pos + 1] === 0x8b) {
+    if (u8[pos + 2] !== 8) throw new Error('不支持的 gzip 压缩方式');
+    const flg = u8[pos + 3]; let p = pos + 10;
+    if (flg & 4) { const xlen = u8[p] | (u8[p + 1] << 8); p += 2 + xlen; }
+    if (flg & 8) { while (p < u8.length && u8[p]) p++; p++; }
+    if (flg & 16) { while (p < u8.length && u8[p]) p++; p++; }
+    if (flg & 2) p += 2;
+    const isize = u8.length >= 4 ? (u8[u8.length - 4] | (u8[u8.length - 3] << 8) | (u8[u8.length - 2] << 16) | (u8[u8.length - 1] << 24)) >>> 0 : 0;
+    const r = inflateRaw(u8, p, parts.length === 0 ? isize + 16 : 0);
+    parts.push(r.out); total += r.out.length;
+    pos = r.end + 8;
+  }
+  if (parts.length === 1) return parts[0];
+  const all = new Uint8Array(total); let o = 0;
+  for (const p of parts) { all.set(p, o); o += p.length; }
+  return all;
+};
+/** gunzip using the browser's DecompressionStream when present, else the JS inflater. */
+NH.gunzip = async function (u8, opts) {
+  opts = opts || {};
+  if (!opts.forceJS && typeof DecompressionStream !== 'undefined' && typeof Blob !== 'undefined' && typeof Response !== 'undefined') {
+    try {
+      const stream = new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip'));
+      const buf = await new Response(stream).arrayBuffer();
+      return { bytes: new Uint8Array(buf), method: 'DecompressionStream' };
+    } catch (e) { /* fall back below */ }
+  }
+  return { bytes: NH.gunzipJS(u8), method: 'js-inflate' };
+};
+NH.bytesToText = async function (u8, opts) {
+  let method = 'plain';
+  if (NH.isGzip(u8)) { const r = await NH.gunzip(u8, opts); u8 = r.bytes; method = r.method; }
+  return { text: new TextDecoder('utf-8').decode(u8), method };
+};
+
+/* ------------------------------------------------------------------ parsing */
+function classify(o) {
+  if (!o || typeof o !== 'object') return null;
+  if (o.type) return o.type;
+  if (o.map && (o.players || o.rules)) return 'header';
+  if (Array.isArray(o.changes) || (o.turn != null && (o.stats || o.orders))) return 'turn';
+  if (o.ranks || (o.scores && 'winner' in o)) return 'result';
+  return null;
+}
+NH.parseReplay = function (text) {
+  const warnings = [];
+  let header = null, result = null; const turns = [];
+  let objs = [];
+  const head = text.slice(0, 64).trimStart();
+  if (head[0] === '[') {
+    objs = JSON.parse(text);
+  } else {
+    let bad = 0, lineNo = 0, start = 0;
+    const n = text.length;
+    while (start < n) {
+      let end = text.indexOf('\n', start); if (end < 0) end = n;
+      lineNo++;
+      const line = text.slice(start, end).trim();
+      start = end + 1;
+      if (!line) continue;
+      try { objs.push(JSON.parse(line)); }
+      catch (e) { bad++; if (bad <= 3) warnings.push('第 ' + lineNo + ' 行不是合法 JSON，已跳过' + (start >= n ? '（文件可能被截断）' : '')); }
+    }
+    if (bad > 3) warnings.push('共有 ' + bad + ' 行无法解析');
+  }
+  for (const o of objs) {
+    const t = classify(o);
+    if (t === 'header' && !header) header = o;
+    else if (t === 'turn') turns.push(o);
+    else if (t === 'result') result = o;
+  }
+  if (!header) throw new Error('找不到 header 行：这不像是霓虹蜂巢的回放文件');
+  if (header.format && !/^neonhive-replay\/[12]$/.test(header.format)) warnings.push('回放格式是 ' + header.format + '，播放器按 neonhive-replay/1–2 读取，可能有偏差');
+  let sorted = true;
+  for (let i = 1; i < turns.length; i++) if ((turns[i].turn || 0) < (turns[i - 1].turn || 0)) { sorted = false; break; }
+  if (!sorted) turns.sort((a, b) => (a.turn || 0) - (b.turn || 0));
+  if (!result) warnings.push('没有 result 行，这局可能没有正常结束');
+  return { header, turns, result, warnings };
+};
+
+/* ------------------------------------------------------------------ model */
+// Neighbour directions in the order of the shared edge (corner d -> d+1) for pointy-top hexes.
+const DIRS = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]];
+const CORNERS = [];
+for (let i = 0; i < 6; i++) { const a = (60 * i - 30) * Math.PI / 180; CORNERS.push([Math.cos(a), Math.sin(a)]); }
+NH.CORNERS = CORNERS;
+const ringOf = (q, r) => Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r));
+
+NH.buildModel = function (raw) {
+  const h = raw.header, map = h.map || {}, rules = h.rules || {}, res = raw.result || null;
+  const warnings = raw.warnings.slice();
+  const asList = v => Array.isArray(v) ? v : [];
+  let R = map.radius;
+  if (R == null) {
+    R = 0;
+    for (const lst of [map.mountains, map.energy, map.spawns, h.initial]) for (const c of asList(lst)) R = Math.max(R, ringOf(c[0], c[1]));
+    for (const t of raw.turns) for (const c of asList(t.changes)) R = Math.max(R, ringOf(c[0], c[1]));
+    warnings.push('header 里没有地图半径，按格子推断为 ' + R);
+  }
+  let names = asList(h.players).length ? h.players : (res && asList(res.players).length ? res.players : null);
+  let P = names ? names.length : (rules.players || 0);
+  if (!P) for (const t of raw.turns) { if (t.stats) { P = t.stats.length; break; } if (t.orders) { P = t.orders.length; break; } }
+  if (!P) P = asList(map.spawns).length || 2;
+  if (!names) names = Array.from({ length: P }, (_, i) => '玩家 ' + (i + 1));
+  names = names.map((n, i) => (n == null || n === '') ? '玩家 ' + (i + 1) : String(n));
+
+  const W = 2 * R + 1;
+  const cq = [], cr = [];
+  for (let r = -R; r <= R; r++) for (let q = -R; q <= R; q++) if (ringOf(q, r) <= R) { cq.push(q); cr.push(r); }
+  const N = cq.length;
+  const grid = new Int32Array(W * W).fill(-1);
+  for (let i = 0; i < N; i++) grid[(cr[i] + R) * W + (cq[i] + R)] = i;
+  const idx = (q, r) => (q < -R || q > R || r < -R || r > R) ? -1 : grid[(r + R) * W + (q + R)];
+  const ring = new Uint8Array(N), px = new Float32Array(N), py = new Float32Array(N), nbr = new Int32Array(N * 6);
+  for (let i = 0; i < N; i++) {
+    ring[i] = ringOf(cq[i], cr[i]);
+    px[i] = SQ3 * (cq[i] + cr[i] / 2); py[i] = 1.5 * cr[i];
+    for (let d = 0; d < 6; d++) nbr[i * 6 + d] = idx(cq[i] + DIRS[d][0], cr[i] + DIRS[d][1]);
+  }
+  const mountain = new Uint8Array(N), energy = new Uint8Array(N), spawnOf = new Int8Array(N).fill(-1);
+  for (const c of asList(map.mountains)) { const i = idx(c[0], c[1]); if (i >= 0) mountain[i] = 1; }
+  for (const c of asList(map.energy)) { const i = idx(c[0], c[1]); if (i >= 0) energy[i] = 1; }
+  asList(map.spawns).forEach((c, k) => { const i = idx(c[0], c[1]); if (i >= 0) spawnOf[i] = k; });
+
+  const T = raw.turns.length;
+  const owner = new Int8Array((T + 1) * N).fill(-1), troops = new Int32Array((T + 1) * N);
+  if (Array.isArray(h.initial)) {
+    for (const c of h.initial) { const i = idx(c[0], c[1]); if (i >= 0) { owner[i] = c[2] == null ? -1 : c[2]; troops[i] = c[3] | 0; } }
+  } else {
+    warnings.push('header 里没有 initial，按规则推断开局');
+    asList(map.spawns).forEach((c, k) => { const i = idx(c[0], c[1]); if (i >= 0) { owner[i] = k; troops[i] = rules.start_troops || 5; } });
+    for (let i = 0; i < N; i++) if (energy[i]) troops[i] = (cq[i] === 0 && cr[i] === 0) ? (rules.center_garrison || 40) : (rules.energy_garrison || 20);
+  }
+  const voidFrom = new Int32Array(N).fill(1 << 30);
+  const radiusAt = new Int16Array(T + 1); radiusAt[0] = R;
+  const statCells = new Float32Array((T + 1) * P), statTroops = new Float32Array((T + 1) * P);
+  const badCum = new Int32Array((T + 1) * P * 3); // timeout, malformed, crashed (cumulative)
+  const eliminatedAt = new Array(P).fill(null);
+  const collapses = [];
+  let knockout = null;
+  const bank = new Float32Array((T + 1) * P).fill(-1);
+  const turnNo = new Int32Array(T + 1);
+  let unknownCells = 0, statMismatch = null;
+  const tally = k => {
+    const o = k * N;
+    for (let i = 0; i < N; i++) {
+      const w = owner[o + i];
+      if (w >= 0 && w < P && voidFrom[i] > k) { statCells[k * P + w]++; statTroops[k * P + w] += troops[o + i]; }
+    }
+  };
+  tally(0);
+  for (let k = 1; k <= T; k++) {
+    const t = raw.turns[k - 1];
+    turnNo[k] = t.turn != null ? t.turn : k;
+    const o = k * N;
+    owner.copyWithin(o, o - N, o); troops.copyWithin(o, o - N, o);
+    for (const c of asList(t.changes)) {
+      const i = idx(c[0], c[1]);
+      if (i < 0) { unknownCells++; continue; }
+      owner[o + i] = c[2] == null ? -1 : c[2]; troops[o + i] = c[3] | 0;
+    }
+    radiusAt[k] = radiusAt[k - 1];
+    if (t.collapsed_ring != null) {
+      const cr0 = t.collapsed_ring;
+      for (let i = 0; i < N; i++) if (ring[i] >= cr0 && voidFrom[i] > k) { voidFrom[i] = k; owner[o + i] = -1; troops[o + i] = 0; }
+      radiusAt[k] = Math.min(radiusAt[k - 1], cr0 - 1);
+      collapses.push({ turn: k, ring: cr0 });
+    }
+    for (const p of asList(t.eliminated)) if (p >= 0 && p < P && eliminatedAt[p] == null) eliminatedAt[p] = k;
+    if (t.knockout != null && knockout == null) knockout = { turn: k, p: t.knockout };
+    for (let p = 0; p < P; p++) bank[k * P + p] = Array.isArray(t.bank_ms) && t.bank_ms[p] != null ? t.bank_ms[p] : bank[(k - 1) * P + p];
+    tally(k);
+    if (Array.isArray(t.stats) && !statMismatch) {
+      for (let p = 0; p < Math.min(P, t.stats.length); p++) {
+        const s = t.stats[p];
+        if (Array.isArray(s) && (s[0] !== statCells[k * P + p] || s[1] !== statTroops[k * P + p])) { statMismatch = { turn: turnNo[k], p, file: s, mine: [statCells[k * P + p], statTroops[k * P + p]] }; break; }
+      }
+    }
+    for (let p = 0; p < P; p++) for (let j = 0; j < 3; j++) badCum[(k * P + p) * 3 + j] = badCum[((k - 1) * P + p) * 3 + j];
+    if (Array.isArray(t.status)) t.status.forEach((s, p) => {
+      if (p >= P) return;
+      const j = s === 'timeout' ? 0 : s === 'malformed' ? 1 : s === 'crashed' ? 2 : -1;
+      if (j >= 0) badCum[(k * P + p) * 3 + j]++;
+    });
+  }
+  if (unknownCells) warnings.push(unknownCells + ' 条格子变化不在地图范围内，已忽略');
+  if (statMismatch) warnings.push('第 ' + statMismatch.turn + ' 回合玩家 ' + (statMismatch.p + 1) + ' 的统计和还原的局面对不上（文件 ' + statMismatch.file + '，还原 ' + statMismatch.mine + '）');
+  if (res && Array.isArray(res.eliminated_at)) res.eliminated_at.forEach((v, p) => {
+    if (v != null && p < P && eliminatedAt[p] == null) { let k = 0; for (let j = 1; j <= T; j++) if (turnNo[j] <= v) k = j; eliminatedAt[p] = k; }
+  });
+
+  // cumulative timeline helpers & events
+  const events = [];
+  for (const c of collapses) events.push({ turn: c.turn, kind: 'collapse', ring: c.ring, radius: radiusAt[c.turn] });
+  for (let p = 0; p < P; p++) if (eliminatedAt[p] != null) events.push({ turn: eliminatedAt[p], kind: 'elim', p });
+  // leader by score; a lead change is logged only if the new leader keeps it for 3 turns (filters early noise)
+  const score = (k, p) => statCells[k * P + p] + statTroops[k * P + p];
+  const leadAt = new Int8Array(T + 1).fill(-1);
+  for (let k = 0; k <= T; k++) {
+    let best = -1, bv = -1, tie = false;
+    for (let p = 0; p < P; p++) { const v = score(k, p); if (v > bv) { bv = v; best = p; tie = false; } else if (v === bv) tie = true; }
+    leadAt[k] = tie ? -1 : best;
+  }
+  let leader = -1;
+  for (let k = 1; k <= T; k++) {
+    const b = leadAt[k];
+    if (b >= 0 && b !== leader) {
+      let stable = true;
+      for (let j = k; j <= Math.min(T, k + 2); j++) if (leadAt[j] !== b) { stable = false; break; }
+      if (stable) { if (leader >= 0 && k >= 12) events.push({ turn: k, kind: 'lead', p: b }); leader = b; }
+    }
+    for (let p = 0; p < P; p++) for (let j = 0; j < 3; j++) {
+      if (badCum[(k * P + p) * 3 + j] > 0 && badCum[((k - 1) * P + p) * 3 + j] === 0) events.push({ turn: k, kind: ['timeout', 'malformed', 'crashed'][j], p });
+    }
+  }
+  events.sort((a, b) => a.turn - b.turn);
+
+  // biggest fights per turn index (for log & effects scale)
+  const maxTurns = rules.max_turns || (res && res.max_turns) || null;
+  const m = {
+    raw, header: h, result: res, rules, warnings, mode: h.mode || (res && res.mode) || (P === 2 ? 'duel' : 'ffa'), seed: h.seed != null ? h.seed : (res ? res.seed : null),
+    names, P, R, N, cq, cr, idx, ring, px, py, nbr, mountain, energy, spawnOf,
+    T, owner, troops, voidFrom, radiusAt, collapses, statCells, statTroops, badCum, eliminatedAt, events, turnNo, knockout, bank,
+    bankMax: rules.time_bank_ms || null,
+    maxTurns, minRadius: rules.min_radius != null ? rules.min_radius : 3
+  };
+  m.end = computeEnd(m);
+  // share series for charts
+  return m;
+};
+
+function computeEnd(m) {
+  const res = m.result, P = m.P, T = m.T;
+  const out = { kind: 'unknown', winner: null, turn: T, scores: null, ranks: null, reason: '' };
+  if (!res) {
+    // infer from last state
+    let best = -1, bv = -1, tie = false;
+    for (let p = 0; p < P; p++) { const v = m.statCells[T * P + p] + m.statTroops[T * P + p]; if (v > bv) { bv = v; best = p; tie = false; } else if (v === bv) tie = true; }
+    out.kind = 'unfinished'; out.winner = tie ? null : best; out.reason = '回放没有结束记录';
+    return out;
+  }
+  out.scores = res.scores || null; out.ranks = res.ranks || null;
+  out.winner = res.winner != null ? res.winner : null;
+  const alive = Array.isArray(res.alive) ? res.alive : null;
+  const reasonField = (typeof res.end === 'string' ? res.end : null) || res.end_reason || res.reason || res.ended_by || null;
+  const turns = res.turns != null ? res.turns : T;
+  out.turn = turns;
+  if (res.draw || out.winner == null) { out.kind = 'draw'; out.reason = '平局'; return out; }
+  const others = [...Array(P).keys()].filter(p => p !== out.winner);
+  const allOut = alive ? others.every(p => !alive[p]) : others.every(p => m.eliminatedAt[p] != null);
+  if (reasonField && /ko|knock/i.test(reasonField)) out.kind = 'ko';
+  else if (reasonField && /elim/i.test(reasonField)) out.kind = 'elim';
+  else if (reasonField && /turn|time|score/i.test(reasonField)) out.kind = 'score';
+  else if (m.knockout) out.kind = 'ko';
+  else if (allOut) out.kind = 'elim';
+  else if (m.mode === 'duel' && m.maxTurns && turns < m.maxTurns) out.kind = 'ko';
+  else out.kind = 'score';
+  if (out.kind === 'ko') {
+    const s = out.scores; const l = others.slice().sort((a, b) => (s ? s[b] - s[a] : 0))[0];
+    const ratio = s && s[l] > 0 ? s[out.winner] / s[l] : null;
+    out.reason = '碾压判胜' + (ratio ? ' · 得分 ' + Math.round(s[out.winner]) + ' : ' + Math.round(s[l]) + '（' + ratio.toFixed(ratio >= 10 ? 0 : 1) + ' 倍）' : '');
+  } else if (out.kind === 'elim') out.reason = m.mode === 'duel' ? '全歼对手' : '最后的幸存者';
+  else out.reason = '回合用尽 · 按得分';
+  return out;
+}
+
+/* ------------------------------------------------------------------ number formatting */
+function fmt(n) {
+  n = Math.round(n);
+  if (n >= 100000) return (n / 1000).toFixed(0) + 'k';
+  if (n >= 10000) return (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
+  return String(n);
+}
+function fmtCell(n) {
+  if (n >= 10000) return Math.round(n / 1000) + 'k';
+  if (n >= 1000) return (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
+  return String(n);
+}
+NH.fmt = fmt;
+
+/* ------------------------------------------------------------------ renderer */
+const FONT_UI = '"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC","Source Han Sans SC","WenQuanYi Zen Hei",system-ui,sans-serif';
+const FONT_NUM = '"JetBrains Mono","SF Mono","Cascadia Mono",Consolas,"DejaVu Sans Mono","WenQuanYi Zen Hei Mono",monospace';
+NH.W = 1920; NH.H = 1080;
+const RED = [255, 46, 74];
+
+class Renderer {
+  /** opts: { makeCanvas(w,h), scale (pixel ratio, default 1), colors: [hex...] } */
+  constructor(model, opts) {
+    this.m = model; this.o = opts || {};
+    this.S = this.o.scale || 1;
+    this.makeCanvas = this.o.makeCanvas;
+    const cols = (this.o.colors && this.o.colors.length ? this.o.colors : []).concat(NH.DEFAULT_COLORS);
+    this.rgb = []; for (let p = 0; p < Math.max(8, model.P); p++) this.rgb.push(hexToRgb(cols[p % cols.length]));
+    this.layout = model.P <= 2 ? {
+      map: { x: 410, y: 20, w: 1100, h: 850 }, left: { x: 44, y: 40, w: 320 }, right: { x: 1556, y: 40, w: 324 }, chart: { x: 44, y: 896, w: 1836, h: 150 }
+    } : {
+      map: { x: 410, y: 14, w: 1100, h: 866 }, left: { x: 44, y: 40, w: 320 }, right: { x: 1556, y: 40, w: 324 }, chart: { x: 44, y: 896, w: 1836, h: 150 }
+    };
+    this._prepSprites();
+    this._prepBackground();
+    this._prepCharts();
+    this.tmpR = new Float32Array(model.N); this.tmpG = new Float32Array(model.N); this.tmpB = new Float32Array(model.N); this.tmpA = new Float32Array(model.N);
+    this.tmpT = new Float32Array(model.N);
+    this.fx = { supportsFilter: false };
+    try {
+      const c = this.makeCanvas(4, 4), x = c.getContext('2d');
+      x.filter = 'blur(2px)'; this.fx.supportsFilter = x.filter === 'blur(2px)';
+    } catch (e) { /* no filter */ }
+    if (this.o.noFilter) this.fx.supportsFilter = false;
+    const L = this.layout.map;
+    this.mapCanvas = this.makeCanvas(Math.ceil(L.w * this.S), Math.ceil(L.h * this.S));
+    this.bloomA = this.makeCanvas(Math.ceil(L.w * this.S / 4), Math.ceil(L.h * this.S / 4));
+    this.bloomB = this.makeCanvas(Math.ceil(L.w * this.S / 8), Math.ceil(L.h * this.S / 8));
+    // fights grouped per turn index for quick access
+    this.fightsMax = 1;
+    for (const t of model.raw.turns) for (const f of (t.fights || [])) { let s = 0; for (let j = 2; j < f.length; j++) s += (f[j] && f[j][1]) || 0; if (s > this.fightsMax) this.fightsMax = s; }
+  }
+
+  _prepSprites() {
+    const sz = 128;
+    this.glow = this.rgb.map(c => {
+      const cv = this.makeCanvas(sz, sz), x = cv.getContext('2d');
+      const g = x.createRadialGradient(sz / 2, sz / 2, 0, sz / 2, sz / 2, sz / 2);
+      g.addColorStop(0, rgba(mix(c, [255, 255, 255], 0.55), 1));
+      g.addColorStop(0.18, rgba(c, 0.85));
+      g.addColorStop(0.45, rgba(c, 0.28));
+      g.addColorStop(1, rgba(c, 0));
+      x.fillStyle = g; x.fillRect(0, 0, sz, sz); return cv;
+    });
+    const mk = (c, inner) => {
+      const cv = this.makeCanvas(sz, sz), x = cv.getContext('2d');
+      const g = x.createRadialGradient(sz / 2, sz / 2, 0, sz / 2, sz / 2, sz / 2);
+      g.addColorStop(0, rgba(inner, 1)); g.addColorStop(0.3, rgba(c, 0.6)); g.addColorStop(1, rgba(c, 0));
+      x.fillStyle = g; x.fillRect(0, 0, sz, sz); return cv;
+    };
+    this.glowWhite = mk([200, 210, 255], [255, 255, 255]);
+    this.glowRed = mk(RED, [255, 200, 200]);
+  }
+
+  _prepBackground() {
+    const S = this.S, W = NH.W, H = NH.H;
+    const cv = this.makeCanvas(W * S, H * S), x = cv.getContext('2d');
+    x.setTransform(S, 0, 0, S, 0, 0);
+    x.fillStyle = '#03040a'; x.fillRect(0, 0, W, H);
+    const L = this.layout.map, cx = L.x + L.w / 2, cy = L.y + L.h / 2;
+    let g = x.createRadialGradient(cx, cy, 50, cx, cy, 900);
+    g.addColorStop(0, 'rgba(40,50,120,0.32)'); g.addColorStop(0.5, 'rgba(20,18,60,0.16)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = g; x.fillRect(0, 0, W, H);
+    // faint dot lattice
+    x.fillStyle = 'rgba(120,140,255,0.05)';
+    for (let yy = 8; yy < H; yy += 22) for (let xx = (yy / 22 & 1) ? 19 : 8; xx < W; xx += 22) x.fillRect(xx, yy, 1.2, 1.2);
+    // panel plates
+    const plate = (r) => {
+      const gg = x.createLinearGradient(r.x, 0, r.x + r.w, 0);
+      gg.addColorStop(0, 'rgba(255,255,255,0.025)'); gg.addColorStop(1, 'rgba(255,255,255,0.01)');
+      x.fillStyle = gg; x.fillRect(r.x - 14, r.y - 14, r.w + 28, (r.h || 830) + 10);
+    };
+    plate({ x: this.layout.left.x, y: this.layout.left.y, w: this.layout.left.w, h: 820 });
+    plate({ x: this.layout.right.x, y: this.layout.right.y, w: this.layout.right.w, h: 820 });
+    const C = this.layout.chart;
+    x.fillStyle = 'rgba(255,255,255,0.02)'; x.fillRect(C.x - 14, C.y - 10, C.w + 28, C.h + 20);
+    // vignette
+    g = x.createRadialGradient(W / 2, H / 2, H * 0.45, W / 2, H / 2, H * 1.05);
+    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.65)');
+    x.fillStyle = g; x.fillRect(0, 0, W, H);
+    this.bg = cv;
+  }
+
+  _prepCharts() {
+    const m = this.m, S = this.S, C = this.layout.chart, P = m.P, T = m.T;
+    const labelW = 108;
+    const cw = C.w - labelW, chH = (C.h - 14) / 2;
+    this.chartGeom = { x0: C.x + labelW, w: cw, h: chH, y1: C.y, y2: C.y + chH + 14, labelW };
+    const mk = (getter) => {
+      const cv = this.makeCanvas(Math.ceil(cw * S), Math.ceil(chH * S)), x = cv.getContext('2d');
+      x.setTransform(S, 0, 0, S, 0, 0);
+      const xs = k => T > 0 ? k / T * cw : 0;
+      // stacked areas from top: player 0 at top
+      const base = new Float32Array(T + 1);
+      const tot = new Float32Array(T + 1);
+      for (let k = 0; k <= T; k++) { let s = 0; for (let p = 0; p < P; p++) s += getter(k, p); tot[k] = s; }
+      for (let p = 0; p < P; p++) {
+        const c = this.rgb[p];
+        x.beginPath();
+        for (let k = 0; k <= T; k++) { const v = tot[k] > 0 ? base[k] / tot[k] : 0; const X = xs(k), Y = v * chH; k ? x.lineTo(X, Y) : x.moveTo(X, Y); }
+        for (let k = T; k >= 0; k--) { const v = tot[k] > 0 ? (base[k] + getter(k, p)) / tot[k] : 0; x.lineTo(xs(k), v * chH); }
+        x.closePath();
+        const gr = x.createLinearGradient(0, 0, 0, chH);
+        gr.addColorStop(0, rgba(c, 0.62)); gr.addColorStop(1, rgba(c, 0.38));
+        x.fillStyle = gr; x.fill();
+        // top edge line
+        x.beginPath();
+        for (let k = 0; k <= T; k++) { const v = tot[k] > 0 ? (base[k] + getter(k, p)) / tot[k] : 0; const X = xs(k), Y = v * chH; k ? x.lineTo(X, Y) : x.moveTo(X, Y); }
+        x.strokeStyle = rgba(mix(c, [255, 255, 255], 0.4), 0.9); x.lineWidth = 1.2; x.stroke();
+        for (let k = 0; k <= T; k++) base[k] += getter(k, p);
+      }
+      return cv;
+    };
+    this.chartCells = mk((k, p) => m.statCells[k * P + p]);
+    this.chartTroops = mk((k, p) => m.statTroops[k * P + p]);
+  }
+
+  /* ---- camera ---- */
+  camRadius(tau, mode) {
+    const m = this.m;
+    if (mode !== 'storm') return m.R + 0.35;
+    let r = m.R + 0.35;
+    let prev = m.R;
+    for (const c of m.collapses) {
+      const drop = prev - m.radiusAt[c.turn]; prev = m.radiusAt[c.turn];
+      r -= drop * sstep(c.turn - 0.4, c.turn + 1.6, tau);
+    }
+    return Math.max(r + 0.6, m.minRadius + 1.4);
+  }
+  camera(tau, view) {
+    const L = this.layout.map;
+    const Rr = this.camRadius(tau, view.cam);
+    let sc = Math.min(L.w / 2 / (SQ3 * (Rr + 0.5)), L.h / 2 / (1.5 * Rr + 1));
+    const z = view.zoom || 1;
+    sc *= z;
+    return { sc, ox: L.x + L.w / 2 + (view.panX || 0), oy: L.y + L.h / 2 + (view.panY || 0) };
+  }
+  /** screen point -> cell index (or -1) */
+  pick(x, y, tau, view) {
+    const cam = this.camera(tau, view), m = this.m;
+    const ux = (x - cam.ox) / cam.sc, uy = (y - cam.oy) / cam.sc;
+    const r = uy / 1.5, q = ux / SQ3 - r / 2;
+    let rq = Math.round(q), rr = Math.round(r); const rs = Math.round(-q - r);
+    const dq = Math.abs(rq - q), dr = Math.abs(rr - r), ds = Math.abs(rs + q + r);
+    if (dq > dr && dq > ds) rq = -rr - rs; else if (dr > ds) rr = -rq - rs;
+    return m.idx(rq, rr);
+  }
+  cellInfo(i, tau) {
+    const m = this.m, k = this.stateIndex(tau);
+    return { q: m.cq[i], r: m.cr[i], ring: m.ring[i], mountain: !!m.mountain[i], energy: !!m.energy[i], void: m.voidFrom[i] <= k,
+      owner: m.owner[k * m.N + i], troops: m.troops[k * m.N + i], turn: m.turnNo[k] };
+  }
+  stateIndex(tau) { return clamp(Math.floor(tau + 0.5), 0, this.m.T); }
+
+  /* ---- per-cell dye (fade over D turns, starting OFF after the turn begins) ---- */
+  computeDye(tau, D) {
+    const m = this.m, N = m.N, T = m.T, OFF = 0.18;
+    const R = this.tmpR, G = this.tmpG, B = this.tmpB, A = this.tmpA, TR = this.tmpT;
+    const jb = clamp(Math.floor(tau - OFF - D + 1), 0, T);
+    const jEnd = clamp(Math.ceil(tau - OFF + 1), 0, T);
+    const rgb = this.rgb, own = m.owner, trp = m.troops;
+    let o = jb * N;
+    for (let i = 0; i < N; i++) {
+      const w = own[o + i];
+      if (w >= 0) { const c = rgb[w]; R[i] = c[0]; G[i] = c[1]; B[i] = c[2]; A[i] = 1; } else { R[i] = G[i] = B[i] = A[i] = 0; }
+    }
+    for (let j = jb + 1; j <= jEnd; j++) {
+      const e0 = clamp((tau - (j - 1) - OFF) / D, 0, 1);
+      if (e0 <= 0) continue;
+      const e = e0 * e0 * (3 - 2 * e0);
+      const a = j * N, b = (j - 1) * N;
+      for (let i = 0; i < N; i++) {
+        const wn = own[a + i], wo = own[b + i];
+        if (wn === wo) continue;
+        let r1 = 0, g1 = 0, b1 = 0, a1 = 0, r0 = 0, g0 = 0, b0 = 0, a0 = 0;
+        if (wn >= 0) { const c = rgb[wn]; r1 = c[0]; g1 = c[1]; b1 = c[2]; a1 = 1; }
+        if (wo >= 0) { const c = rgb[wo]; r0 = c[0]; g0 = c[1]; b0 = c[2]; a0 = 1; }
+        R[i] += (r1 - r0) * e; G[i] += (g1 - g0) * e; B[i] += (b1 - b0) * e; A[i] += (a1 - a0) * e;
+      }
+    }
+    // troops: quick interpolation within the turn
+    const k = clamp(Math.ceil(tau), 0, T), kp = Math.max(0, k - 1);
+    const f = k === 0 ? 1 : easeInOut(clamp((tau - kp - 0.25) / 0.6, 0, 1));
+    const a = k * N, b = kp * N;
+    for (let i = 0; i < N; i++) TR[i] = trp[b + i] + (trp[a + i] - trp[b + i]) * f;
+  }
+
+  /* ---- main frame ---- */
+  /**
+   * view: { tau, cam:'fixed'|'storm', zoom, panX, panY, fade (turns), numbers:bool|null, orders:bool, bloom:bool,
+   *         endTime (s since final turn, or <0), intro (0..1 alpha of the title card), reveal (charts reveal only past), hover (cell idx), recording }
+   */
+  render(ctx, view) {
+    const m = this.m, S = this.S, W = NH.W, H = NH.H;
+    const tau = clamp(view.tau, 0, m.T);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+    ctx.drawImage(this.bg, 0, 0);
+    ctx.setTransform(S, 0, 0, S, 0, 0);
+    this.renderMap(tau, view);
+    const L = this.layout.map;
+    ctx.drawImage(this.mapCanvas, L.x, L.y, L.w, L.h);
+    if (view.bloom !== false) this.applyBloom(ctx, view.bloomStrength != null ? view.bloomStrength : 0.75);
+    this.drawScreenFx(ctx, tau, view);
+    this.drawHUD(ctx, tau, view);
+    if (view.endTime != null && view.endTime >= 0 && tau >= m.T - 1e-6) this.drawVictory(ctx, view.endTime);
+    if (view.intro > 0) this.drawIntro(ctx, view.intro, view.introT || 0);
+    ctx.restore();
+  }
+
+  applyBloom(ctx, strength) {
+    const L = this.layout.map, a = this.bloomA, b = this.bloomB;
+    const xa = a.getContext('2d'), xb = b.getContext('2d');
+    xa.globalCompositeOperation = 'copy'; xa.filter = 'none';
+    xa.drawImage(this.mapCanvas, 0, 0, a.width, a.height);
+    xb.globalCompositeOperation = 'copy';
+    if (this.fx.supportsFilter) { xb.filter = 'blur(' + (2.2 * this.S) + 'px)'; }
+    xb.drawImage(a, 0, 0, b.width, b.height);
+    xb.filter = 'none';
+    if (this.fx.supportsFilter) { xa.filter = 'blur(' + (2.5 * this.S) + 'px)'; xa.drawImage(this.mapCanvas, 0, 0, a.width, a.height); xa.filter = 'none'; }
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.imageSmoothingEnabled = true;
+    ctx.globalAlpha = 0.55 * strength; ctx.drawImage(a, L.x, L.y, L.w, L.h);
+    ctx.globalAlpha = 0.65 * strength; ctx.drawImage(b, L.x - 4, L.y - 4, L.w + 8, L.h + 8);
+    ctx.restore();
+  }
+
+  renderMap(tau, view) {
+    const m = this.m, S = this.S, L = this.layout.map, N = m.N;
+    const cv = this.mapCanvas, x = cv.getContext('2d');
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1;
+    x.clearRect(0, 0, cv.width, cv.height);
+    x.setTransform(S, 0, 0, S, -L.x * S, -L.y * S);
+    const cam = this.camera(tau, view), sc = cam.sc, ox = cam.ox, oy = cam.oy;
+    const k = this.stateIndex(tau), kc = clamp(Math.ceil(tau), 0, m.T);
+    const C = CORNERS;
+    const px = m.px, py = m.py;
+    const hex = (i, s) => {
+      const X = ox + px[i] * sc, Y = oy + py[i] * sc;
+      x.moveTo(X + C[0][0] * s, Y + C[0][1] * s);
+      for (let j = 1; j < 6; j++) x.lineTo(X + C[j][0] * s, Y + C[j][1] * s);
+      x.closePath();
+    };
+    // visibility culling bounds
+    const minX = L.x - sc * 2, maxX = L.x + L.w + sc * 2, minY = L.y - sc * 2, maxY = L.y + L.h + sc * 2;
+    const vis = this._vis || (this._vis = new Uint8Array(N));
+    for (let i = 0; i < N; i++) { const X = ox + px[i] * sc, Y = oy + py[i] * sc; vis[i] = (X > minX && X < maxX && Y > minY && Y < maxY) ? 1 : 0; }
+    const isVoid = i => m.voidFrom[i] <= tau - 0.9; // fully gone (crumble finished)
+    const collapsing = i => m.voidFrom[i] < (1 << 30) && tau > m.voidFrom[i] - 1 && tau <= m.voidFrom[i] + 0.9;
+
+    // ghost grid of the original map (where void now is)
+    x.beginPath();
+    for (let i = 0; i < N; i++) if (vis[i] && isVoid(i)) hex(i, sc * 0.92);
+    x.strokeStyle = 'rgba(255,60,90,0.05)'; x.lineWidth = 1; x.stroke();
+
+    // empty cell bodies
+    x.beginPath();
+    for (let i = 0; i < N; i++) if (vis[i] && !m.mountain[i] && !isVoid(i) && !collapsing(i)) hex(i, sc * 0.93);
+    x.fillStyle = 'rgba(22,26,52,0.55)'; x.fill();
+    x.strokeStyle = 'rgba(110,130,255,0.10)'; x.lineWidth = Math.max(0.6, sc * 0.06); x.stroke();
+
+    // mountains
+    x.beginPath();
+    for (let i = 0; i < N; i++) if (vis[i] && m.mountain[i] && !isVoid(i)) hex(i, sc * 0.97);
+    x.fillStyle = '#1e2238'; x.fill();
+    x.strokeStyle = 'rgba(170,180,240,0.24)'; x.lineWidth = Math.max(0.7, sc * 0.07); x.stroke();
+    x.beginPath();
+    for (let i = 0; i < N; i++) if (vis[i] && m.mountain[i] && !isVoid(i)) {
+      const X = ox + px[i] * sc, Y = oy + py[i] * sc, s = sc * 0.45;
+      x.moveTo(X - s * 0.9, Y + s * 0.45); x.lineTo(X - s * 0.15, Y - s * 0.55); x.lineTo(X + s * 0.25, Y - s * 0.05); x.lineTo(X + s * 0.45, Y - s * 0.3); x.lineTo(X + s * 0.95, Y + s * 0.45);
+    }
+    x.strokeStyle = 'rgba(190,200,255,0.22)'; x.lineWidth = Math.max(0.6, sc * 0.06); x.stroke();
+
+    // dye
+    const D = view.fade != null ? view.fade : 2;
+    this.computeDye(tau, D);
+    const R = this.tmpR, G = this.tmpG, B = this.tmpB, A = this.tmpA, TR = this.tmpT;
+    for (let i = 0; i < N; i++) {
+      if (!vis[i] || m.mountain[i] || isVoid(i)) continue;
+      const a = A[i];
+      if (a < 0.02) continue;
+      const tn = Math.min(1, Math.log10(1 + Math.max(0, TR[i])) / 3.2);
+      const r = R[i] / a | 0, g = G[i] / a | 0, b = B[i] / a | 0;
+      x.beginPath(); hex(i, sc * 0.93);
+      x.fillStyle = 'rgba(' + r + ',' + g + ',' + b + ',' + (a * (0.26 + 0.34 * tn)).toFixed(3) + ')';
+      x.fill();
+    }
+
+    // borders & front lines (state k)
+    const own = m.owner, o = k * N, P = m.P;
+    const lw = Math.max(1, sc * 0.11);
+    const edgePaths = [];
+    for (let p = 0; p < P; p++) edgePaths.push([]);
+    const front = [], wall = [];
+    for (let i = 0; i < N; i++) {
+      if (!vis[i]) continue;
+      const vi = m.voidFrom[i] <= k, mi = m.mountain[i];
+      const wi = (vi || mi) ? -1 : own[o + i];
+      for (let d = 0; d < 6; d++) {
+        const j = m.nbr[i * 6 + d];
+        const vj = j < 0 || m.voidFrom[j] <= k;
+        if (!vi && vj) { wall.push(i, d); }
+        if (d > 2 || j < 0) { if (j < 0 && wi >= 0) edgePaths[wi].push(i, d); continue; }
+        const wj = (vj || m.mountain[j]) ? -1 : own[o + j];
+        if (wi === wj) continue;
+        if (wi >= 0 && wj >= 0) front.push(i, d);
+        else if (wi >= 0) edgePaths[wi].push(i, d);
+        else if (wj >= 0) edgePaths[wj].push(j, (d + 3) % 6);
+      }
+    }
+    const strokeEdges = (arr, s) => {
+      x.beginPath();
+      for (let n = 0; n < arr.length; n += 2) {
+        const i = arr[n], d = arr[n + 1], X = ox + px[i] * sc, Y = oy + py[i] * sc;
+        x.moveTo(X + C[d][0] * s, Y + C[d][1] * s); x.lineTo(X + C[(d + 1) % 6][0] * s, Y + C[(d + 1) % 6][1] * s);
+      }
+    };
+    x.lineCap = 'round';
+    // storm wall
+    const nextC = this.nextCollapse(tau);
+    const danger = nextC ? clamp(1 - (nextC.turn - tau) / 3, 0, 1) : 0;
+    const pulse = 0.5 + 0.5 * Math.sin(tau * Math.PI * 2 * 1.2);
+    strokeEdges(wall, sc);
+    x.strokeStyle = rgba(RED, 0.35 + 0.45 * danger * (0.6 + 0.4 * pulse)); x.lineWidth = lw * (1.3 + 1.2 * danger); x.stroke();
+    // danger ring overlay
+    if (nextC && danger > 0) {
+      x.beginPath();
+      for (let i = 0; i < N; i++) if (vis[i] && m.ring[i] >= nextC.ring && m.voidFrom[i] > k && !m.mountain[i]) hex(i, sc * 0.93);
+      x.fillStyle = rgba(RED, 0.10 + 0.20 * danger * (0.55 + 0.45 * pulse)); x.fill();
+    }
+    x.globalCompositeOperation = 'lighter';
+    for (let p = 0; p < P; p++) {
+      if (!edgePaths[p].length) continue;
+      strokeEdges(edgePaths[p], sc * 0.97);
+      x.strokeStyle = rgba(this.rgb[p], 0.85); x.lineWidth = lw; x.stroke();
+    }
+    if (front.length) {
+      strokeEdges(front, sc);
+      x.strokeStyle = 'rgba(255,255,255,0.20)'; x.lineWidth = lw * 3.2; x.stroke();
+      x.strokeStyle = 'rgba(255,250,240,0.85)'; x.lineWidth = lw * 1.1; x.stroke();
+    }
+
+    // troop glow (size by troops); in 2-player mode also numbers
+    for (let i = 0; i < N; i++) {
+      if (!vis[i] || m.mountain[i] || isVoid(i)) continue;
+      const a = A[i], t = TR[i];
+      if (t <= 0.5) continue;
+      const lt = Math.log10(1 + t);
+      let spr, al;
+      if (a < 0.3) { spr = this.glowWhite; al = 0.25 * Math.min(1, lt / 1.8) * (1 - a); }
+      else {
+        const w = own[o + i] >= 0 ? own[o + i] : own[(kc) * N + i];
+        if (w < 0) continue;
+        spr = this.glow[w]; al = a * clamp((lt - 0.55) / 2.5, 0.05, 1);
+      }
+      const rad = sc * (0.55 + 0.75 * Math.min(2.4, Math.max(0, lt - 0.6) / 1.3));
+      x.globalAlpha = Math.min(1, al);
+      const X = ox + px[i] * sc, Y = oy + py[i] * sc;
+      x.drawImage(spr, X - rad, Y - rad, rad * 2, rad * 2);
+    }
+    x.globalAlpha = 1;
+
+    // energy cells
+    const tnow = tau;
+    for (let i = 0; i < N; i++) {
+      if (!vis[i] || !m.energy[i] || isVoid(i)) continue;
+      const w = own[o + i];
+      const X = ox + px[i] * sc, Y = oy + py[i] * sc, s = sc * 0.36;
+      const c = w >= 0 ? mix(this.rgb[w], [255, 255, 255], 0.35) : [255, 230, 160];
+      x.beginPath(); x.moveTo(X, Y - s); x.lineTo(X + s * 0.75, Y); x.lineTo(X, Y + s); x.lineTo(X - s * 0.75, Y); x.closePath();
+      x.strokeStyle = rgba(c, 0.75 + 0.25 * Math.sin(tnow * 3 + i)); x.lineWidth = Math.max(1, sc * 0.09); x.stroke();
+      x.fillStyle = rgba(c, w >= 0 ? 0.35 : 0.12); x.fill();
+    }
+
+    // orders (comets) for the turn being played
+    if (view.orders !== false && tau > 0) this.drawOrders(x, tau, cam);
+    // fights / clashes
+    // after the last turn, let one-shot effects finish playing out during the victory screen
+    const ftau = (view.endTime != null && view.endTime > 0 && tau >= m.T - 1e-6) ? tau + view.endTime * 1.5 : tau;
+    this.drawFights(x, ftau, cam);
+    // collapse crumble
+    this.drawCollapse(x, ftau, cam, hex);
+    // eliminations shockwave
+    this.drawElimWaves(x, ftau, cam);
+    x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1;
+
+    // numbers
+    const showNum = view.numbers != null ? view.numbers : (m.P <= 2);
+    if (showNum && sc >= 11) {
+      x.textAlign = 'center'; x.textBaseline = 'middle';
+      const fs = Math.max(8, Math.min(sc * 0.62, 22));
+      x.font = '600 ' + fs.toFixed(1) + 'px ' + FONT_NUM;
+      const thr = m.P <= 2 ? 10 : 40;
+      for (let i = 0; i < N; i++) {
+        if (!vis[i] || m.mountain[i] || isVoid(i)) continue;
+        const t = Math.round(TR[i]);
+        if (t < thr) continue;
+        const X = ox + px[i] * sc, Y = oy + py[i] * sc;
+        const s = fmtCell(t);
+        const small = s.length >= 4 ? 0.8 : 1;
+        if (small !== 1) x.font = '600 ' + (fs * small).toFixed(1) + 'px ' + FONT_NUM;
+        x.fillStyle = 'rgba(0,0,0,0.55)'; x.fillText(s, X + 0.8, Y + 1);
+        x.fillStyle = A[i] > 0.3 ? 'rgba(255,255,255,0.92)' : 'rgba(255,236,190,0.75)';
+        x.fillText(s, X, Y);
+        if (small !== 1) x.font = '600 ' + fs.toFixed(1) + 'px ' + FONT_NUM;
+      }
+    }
+    // hover outline
+    if (view.hover != null && view.hover >= 0) {
+      x.beginPath(); hex(view.hover, sc * 1.0);
+      x.strokeStyle = 'rgba(255,255,255,0.9)'; x.lineWidth = 2; x.stroke();
+    }
+  }
+
+  nextCollapse(tau) {
+    for (const c of this.m.collapses) if (c.turn > tau - 0.05) return c;
+    return null;
+  }
+
+  drawOrders(x, tau, cam) {
+    const m = this.m, k = Math.ceil(tau - 1e-9);
+    if (k < 1 || k > m.T) return;
+    const t = m.raw.turns[k - 1]; if (!t || !Array.isArray(t.orders)) return;
+    const f = tau - (k - 1);
+    const e = easeInOut(clamp(f / 0.72, 0, 1));
+    const fadeA = 1 - sstep(0.62, 0.95, f);
+    if (fadeA <= 0) return;
+    const sc = cam.sc, ox = cam.ox, oy = cam.oy;
+    x.globalCompositeOperation = 'lighter'; x.lineCap = 'round';
+    const tail = 0.42;
+    for (let p = 0; p < t.orders.length && p < m.P; p++) {
+      const os = t.orders[p]; if (!Array.isArray(os) || !os.length) continue;
+      const buckets = [[], [], [], [], [], []];
+      for (const od of os) {
+        const n = od[4] || 0; if (n <= 0) continue;
+        const b = Math.min(5, Math.floor(Math.log2(1 + n) / 1.6));
+        buckets[b].push(od);
+      }
+      const c = this.rgb[p], ch = mix(c, [255, 255, 255], 0.5);
+      for (let b = 0; b < 6; b++) {
+        const arr = buckets[b]; if (!arr.length) continue;
+        x.beginPath();
+        for (const od of arr) {
+          const fx = ox + SQ3 * (od[0] + od[1] / 2) * sc, fy = oy + 1.5 * od[1] * sc;
+          const tx = ox + SQ3 * (od[2] + od[3] / 2) * sc, ty = oy + 1.5 * od[3] * sc;
+          const h = e, tl = Math.max(0, e - tail);
+          x.moveTo(fx + (tx - fx) * tl, fy + (ty - fy) * tl); x.lineTo(fx + (tx - fx) * h, fy + (ty - fy) * h);
+        }
+        const w = sc * (0.07 + 0.075 * b * 1.25);
+        x.strokeStyle = rgba(c, 0.55 * fadeA); x.lineWidth = w * 2.2; x.stroke();
+        x.strokeStyle = rgba(ch, 0.85 * fadeA); x.lineWidth = w; x.stroke();
+      }
+    }
+  }
+
+  drawFights(x, tau, cam) {
+    const m = this.m, sc = cam.sc, ox = cam.ox, oy = cam.oy;
+    x.globalCompositeOperation = 'lighter';
+    const k0 = Math.max(1, Math.floor(tau - 1.5)), k1 = Math.min(m.T, Math.ceil(tau));
+    for (let k = k0; k <= k1; k++) {
+      const t = m.raw.turns[k - 1]; if (!t) continue;
+      const u = (tau - (k - 1) - 0.5) / 1.1;
+      if (u > 0 && u < 1 && Array.isArray(t.fights)) {
+        for (const f of t.fights) {
+          if (!Array.isArray(f) || f.length < 3) continue;
+          let tot = 0, players = 0;
+          for (let j = 2; j < f.length; j++) { const sd = f[j]; if (sd) { tot += sd[1] || 0; if (sd[0] >= 0) players++; } }
+          if (tot < 2) continue;
+          const win = f[2] && f[2][0];
+          const c = win >= 0 ? this.rgb[win] : [255, 255, 255];
+          const X = ox + SQ3 * (f[0] + f[1] / 2) * sc, Y = oy + 1.5 * f[1] * sc;
+          const mag = Math.log10(1 + tot);
+          const rad = sc * (0.35 + (0.55 + 0.55 * mag) * easeOut(u));
+          const al = Math.pow(1 - u, 1.6) * Math.min(1, 0.25 + mag / 2.2);
+          x.beginPath(); x.arc(X, Y, rad, 0, TAU);
+          x.strokeStyle = rgba(mix(c, [255, 255, 255], 0.3), al); x.lineWidth = Math.max(1, sc * (0.08 + 0.06 * mag) * (1 - u)); x.stroke();
+          if (u < 0.45) {
+            const fl = 1 - u / 0.45, r2 = sc * (0.4 + 0.45 * mag) * (0.6 + 0.4 * fl);
+            x.globalAlpha = fl * Math.min(1, 0.3 + mag / 2.5) * (players >= 2 ? 1 : 0.6);
+            x.drawImage(this.glowWhite, X - r2, Y - r2, r2 * 2, r2 * 2);
+            x.globalAlpha = 1;
+          }
+          if (mag >= 2.2 && u < 0.7) {
+            const sp = 8, L0 = rad * 0.9, L1 = rad * (1.25 + 0.2 * mag);
+            x.beginPath();
+            for (let s = 0; s < sp; s++) { const a = s / sp * TAU + (f[0] * 7 + f[1] * 13) * 0.1; x.moveTo(X + Math.cos(a) * L0, Y + Math.sin(a) * L0); x.lineTo(X + Math.cos(a) * L1, Y + Math.sin(a) * L1); }
+            x.strokeStyle = rgba(mix(c, [255, 255, 255], 0.6), (1 - u / 0.7) * 0.8); x.lineWidth = Math.max(1, sc * 0.06); x.stroke();
+          }
+        }
+      }
+      const uc = (tau - (k - 1) - 0.3) / 0.7;
+      if (uc > 0 && uc < 1 && Array.isArray(t.clashes)) {
+        for (const c of t.clashes) {
+          const X = ox + SQ3 * ((c[0] + c[2]) / 2 + (c[1] + c[3]) / 4) * sc, Y = oy + 0.75 * (c[1] + c[3]) * sc;
+          const mag = Math.log10(1 + (c.length >= 6 ? Math.max(c[4] || 0, c[5] || 0) : (c[4] || 1)));
+          const r2 = sc * (0.35 + 0.35 * mag) * (1 - uc * 0.5);
+          x.globalAlpha = (1 - uc) * 0.9;
+          x.drawImage(this.glowWhite, X - r2, Y - r2, r2 * 2, r2 * 2);
+          x.globalAlpha = 1;
+        }
+      }
+    }
+  }
+
+  drawCollapse(x, tau, cam, hex) {
+    const m = this.m, sc = cam.sc;
+    for (const c of m.collapses) {
+      const k = c.turn;
+      if (tau <= k - 1 || tau > k + 0.9) continue;
+      const heat = sstep(k - 1, k - 0.15, tau);
+      const crumble = clamp((tau - (k - 0.2)) / 1.1, 0, 1);
+      x.globalCompositeOperation = 'lighter';
+      x.beginPath();
+      const s = sc * 0.93 * (1 - easeInOut(crumble) * 0.85);
+      for (let i = 0; i < m.N; i++) if (m.voidFrom[i] === k && !m.mountain[i]) hex(i, s);
+      const col = mix(RED, [255, 200, 120], 0.25 * (1 - crumble));
+      x.fillStyle = rgba(col, (0.10 + 0.45 * heat) * (1 - crumble));
+      x.fill();
+      x.strokeStyle = rgba([255, 120, 130], (0.3 + 0.6 * heat) * (1 - crumble)); x.lineWidth = Math.max(1, sc * 0.1); x.stroke();
+      // mountains on the ring darken out
+      x.globalCompositeOperation = 'source-over';
+      if (crumble > 0) {
+        x.beginPath();
+        for (let i = 0; i < m.N; i++) if (m.voidFrom[i] === k && m.mountain[i]) hex(i, sc * 0.97 * (1 - easeInOut(crumble) * 0.85));
+        x.fillStyle = rgba([40, 10, 16], 1 - crumble); x.fill();
+      }
+      // embers
+      if (crumble > 0 && crumble < 1) {
+        x.globalCompositeOperation = 'lighter';
+        x.globalAlpha = (1 - crumble) * 0.8;
+        let n = 0;
+        for (let i = 0; i < m.N; i++) if (m.voidFrom[i] === k && (i * 7919) % 3 === 0) {
+          const X = cam.ox + m.px[i] * sc, Y = cam.oy + m.py[i] * sc;
+          const ang = (i * 2.399) % TAU, d = sc * 1.4 * easeOut(crumble);
+          const r2 = sc * 0.35;
+          x.drawImage(this.glowRed, X + Math.cos(ang) * d - r2, Y + Math.sin(ang) * d - r2, r2 * 2, r2 * 2);
+          if (++n > 500) break;
+        }
+        x.globalAlpha = 1;
+      }
+    }
+  }
+
+  drawElimWaves(x, tau, cam) {
+    const m = this.m, sc = cam.sc;
+    for (let p = 0; p < m.P; p++) {
+      const k = m.eliminatedAt[p]; if (k == null) continue;
+      const u = (tau - (k - 0.6)) / 1.8;
+      if (u <= 0 || u >= 1) continue;
+      // centroid of p's cells before elimination
+      let sx = 0, sy = 0, n = 0;
+      for (let kk = Math.max(0, k - 1); kk >= 0 && n === 0; kk--) {
+        const o = kk * m.N;
+        for (let i = 0; i < m.N; i++) if (m.owner[o + i] === p) { sx += m.px[i]; sy += m.py[i]; n++; }
+        if (kk < k - 6) break;
+      }
+      if (!n) continue;
+      const X = cam.ox + sx / n * sc, Y = cam.oy + sy / n * sc;
+      x.globalCompositeOperation = 'lighter';
+      for (let w = 0; w < 3; w++) {
+        const uu = u - w * 0.12; if (uu <= 0) continue;
+        x.beginPath(); x.arc(X, Y, sc * (1 + 14 * easeOut(uu)), 0, TAU);
+        x.strokeStyle = rgba(mix(this.rgb[p], [255, 255, 255], 0.3), (1 - uu) * 0.8); x.lineWidth = Math.max(1.5, sc * 0.35 * (1 - uu)); x.stroke();
+      }
+    }
+  }
+
+  drawScreenFx(ctx, tau, view) {
+    const m = this.m, W = NH.W, H = NH.H;
+    // red vignette: collapse warning + flash
+    let warn = 0, flash = 0;
+    const nc = this.nextCollapse(tau);
+    if (nc) warn = clamp(1 - (nc.turn - tau) / 2.5, 0, 1) * (0.55 + 0.45 * Math.sin(tau * Math.PI * 2.4));
+    for (const c of m.collapses) { const d = tau - (c.turn - 0.15); if (d > -0.1 && d < 2) flash = Math.max(flash, d < 0 ? (d + 0.1) / 0.1 : Math.exp(-d * 2.2)); }
+    const a = Math.max(0.2 * warn, 0.62 * flash);
+    if (a > 0.005) {
+      ctx.save();
+      const g = ctx.createRadialGradient(W / 2, H * 0.44, H * 0.28, W / 2, H * 0.44, H * 0.95);
+      g.addColorStop(0, rgba(RED, 0)); g.addColorStop(0.6, rgba(RED, a * 0.35)); g.addColorStop(1, rgba([200, 0, 30], a));
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+      if (flash > 0.05) { ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = rgba([120, 0, 20], flash * 0.18); ctx.fillRect(0, 0, W, H); }
+      ctx.restore();
+    }
+    // elimination banners
+    ctx.save();
+    for (let p = 0; p < m.P; p++) {
+      const k = m.eliminatedAt[p]; if (k == null) continue;
+      const u = tau - (k - 0.3);
+      if (u <= 0 || u >= 2.8) continue;
+      if (m.end && m.end.kind !== 'score' && k === m.T) continue; // the victory card covers the final knockout
+      const al = sstep(0, 0.25, u) * (1 - sstep(2.2, 2.8, u));
+      const L = this.layout.map, cx = L.x + L.w / 2, y = L.y + 70 + 0 * p;
+      const c = this.rgb[p];
+      ctx.globalAlpha = al;
+      ctx.fillStyle = 'rgba(5,6,14,0.72)';
+      const bw = 560, bh = 64;
+      ctx.fillRect(cx - bw / 2, y - bh / 2, bw, bh);
+      ctx.fillStyle = rgba(c, 0.9); ctx.fillRect(cx - bw / 2, y - bh / 2, 6, bh); ctx.fillRect(cx + bw / 2 - 6, y - bh / 2, 6, bh);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = '700 30px ' + FONT_UI;
+      ctx.shadowColor = rgba(c, 0.9); ctx.shadowBlur = 18;
+      ctx.fillStyle = rgba(mix(c, [255, 255, 255], 0.35), 1);
+      ctx.fillText(this.short(m.names[p], 14) + '  出局', cx, y - 2);
+      ctx.shadowBlur = 0;
+      ctx.font = '500 15px ' + FONT_UI; ctx.fillStyle = 'rgba(220,225,255,0.65)';
+      ctx.fillText('第 ' + m.turnNo[k] + ' 回合', cx, y + 22);
+    }
+    ctx.restore();
+  }
+
+  short(s, n) { s = String(s); let w = 0, out = ''; for (const ch of s) { w += ch.charCodeAt(0) > 255 ? 2 : 1; if (w > n) return out + '…'; out += ch; } return out; }
+
+  glowText(ctx, text, X, Y, font, color, blur, align) {
+    ctx.font = font; ctx.textAlign = align || 'left';
+    ctx.shadowColor = color; ctx.shadowBlur = blur; ctx.fillStyle = color; ctx.fillText(text, X, Y);
+    ctx.shadowBlur = 0;
+  }
+
+  drawHUD(ctx, tau, view) {
+    const m = this.m, P = m.P, T = m.T, Ll = this.layout.left, Lr = this.layout.right;
+    const k = this.stateIndex(tau);
+    ctx.save();
+    ctx.textBaseline = 'alphabetic';
+    // ---- left: title, turn, storm, log
+    let y = Ll.y + 34;
+    ctx.font = '800 38px ' + FONT_UI;
+    this.glowText(ctx, 'NEON HIVE', Ll.x, y, '800 38px ' + FONT_NUM, 'rgba(140,230,255,1)', 22);
+    y += 34;
+    ctx.fillStyle = 'rgba(200,210,255,0.78)'; ctx.font = '600 22px ' + FONT_UI; ctx.textAlign = 'left';
+    ctx.fillText('霓虹蜂巢', Ll.x + 2, y);
+    ctx.fillStyle = 'rgba(160,170,220,0.55)'; ctx.font = '500 16px ' + FONT_UI;
+    ctx.fillText((m.mode === 'duel' ? '1 对 1 对决' : m.mode === 'ffa' ? P + ' 人混战' : String(m.mode)) + (m.seed != null ? '  ·  地图 #' + m.seed : ''), Ll.x + 112, y);
+    y += 62;
+    ctx.fillStyle = 'rgba(160,170,220,0.6)'; ctx.font = '600 15px ' + FONT_UI; ctx.fillText('回合 TURN', Ll.x, y);
+    y += 78;
+    const tn = m.turnNo[Math.floor(clamp(tau, 0, T))] || 0;
+    const tdisp = Math.min(m.turnNo[T] || T, Math.floor(tau + 1e-6) === 0 ? 0 : m.turnNo[clamp(Math.floor(tau + 1e-6), 0, T)]);
+    this.glowText(ctx, String(tdisp).padStart(3, '0'), Ll.x - 4, y, '700 84px ' + FONT_NUM, 'rgba(235,240,255,1)', 14);
+    ctx.fillStyle = 'rgba(160,170,220,0.6)'; ctx.font = '500 24px ' + FONT_NUM; ctx.textAlign = 'left';
+    ctx.fillText('/ ' + (m.maxTurns || (m.turnNo[T] || T)), Ll.x + 160, y);
+    // progress bar
+    y += 18;
+    const pw = Ll.w;
+    ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fillRect(Ll.x, y, pw, 4);
+    const maxT = m.maxTurns || T || 1;
+    ctx.fillStyle = 'rgba(180,220,255,0.85)'; ctx.fillRect(Ll.x, y, pw * clamp(tdisp / maxT, 0, 1), 4);
+    for (const c of m.collapses) { ctx.fillStyle = rgba(RED, 0.9); ctx.fillRect(Ll.x + pw * clamp(m.turnNo[c.turn] / maxT, 0, 1) - 1, y - 3, 2, 10); }
+    // storm box
+    y += 52;
+    const nc = this.nextCollapse(tau);
+    ctx.fillStyle = 'rgba(160,170,220,0.6)'; ctx.font = '600 15px ' + FONT_UI; ctx.fillText('塌陷 STORM', Ll.x, y);
+    y += 50;
+    const kf = clamp(Math.floor(tau + 1e-6), 0, T);
+    const curR = m.radiusAt[kf];
+    if (nc) {
+      const left = Math.max(0, nc.turn - kf);
+      const hot = left <= 3;
+      const pulse = hot ? 0.75 + 0.25 * Math.sin(tau * Math.PI * 2.4) : 1;
+      this.glowText(ctx, String(left), Ll.x - 2, y, '700 52px ' + FONT_NUM, hot ? rgba(RED, pulse) : 'rgba(255,190,200,0.9)', hot ? 24 : 6);
+      ctx.font = '500 18px ' + FONT_UI; ctx.fillStyle = hot ? 'rgba(255,170,180,0.95)' : 'rgba(200,205,235,0.75)'; ctx.textAlign = 'left';
+      ctx.fillText(left === 0 ? '回合后塌陷：本回合结束！' : '回合后最外圈塌陷', Ll.x + (left >= 10 ? 70 : 42), y - 8);
+      ctx.font = '500 15px ' + FONT_UI; ctx.fillStyle = 'rgba(170,175,210,0.6)';
+      ctx.fillText('安全半径 ' + curR + ' → ' + (nc.ring - 1), Ll.x + (left >= 10 ? 70 : 42), y + 14);
+    } else {
+      ctx.font = '600 22px ' + FONT_UI; ctx.fillStyle = 'rgba(200,205,235,0.7)';
+      ctx.fillText(curR <= m.minRadius ? '已缩到最小半径 ' + curR : '安全半径 ' + curR, Ll.x, y - 10);
+    }
+    // ring meter
+    y += 30;
+    const rw = Ll.w;
+    for (let r = m.R; r >= 1; r--) {
+      const X = Ll.x + (m.R - r) / m.R * rw;
+      const alive = r <= curR;
+      ctx.fillStyle = alive ? (nc && r === nc.ring && nc.turn - tau <= 3 ? rgba(RED, 0.9) : 'rgba(140,160,255,0.45)') : 'rgba(255,60,90,0.12)';
+      ctx.fillRect(X, y, rw / m.R - 2, 8);
+    }
+    // event log
+    y += 54;
+    ctx.fillStyle = 'rgba(160,170,220,0.6)'; ctx.font = '600 15px ' + FONT_UI; ctx.fillText('战报 LOG', Ll.x, y);
+    y += 12;
+    const ev = m.events.filter(e => e.turn <= tau + 0.05);
+    const shown = ev.slice(-9).reverse();
+    shown.forEach((e, i) => {
+      const yy = y + 30 + i * 32;
+      if (yy > 870) return;
+      const age = tau >= m.T - 1e-6 ? 9 : tau - e.turn;
+      const al = (i === 0 ? 1 : 0.85 - i * 0.07) * (age < 0.4 ? sstep(-0.05, 0.4, age) : 1);
+      ctx.globalAlpha = Math.max(0.15, al);
+      ctx.font = '500 14px ' + FONT_NUM; ctx.fillStyle = 'rgba(150,160,210,0.8)'; ctx.textAlign = 'left';
+      ctx.fillText('T' + String(m.turnNo[e.turn]).padStart(3, '0'), Ll.x, yy);
+      let col = 'rgba(230,232,255,0.92)', text = '';
+      if (e.kind === 'collapse') { col = rgba([255, 120, 135], 1); text = '第 ' + e.ring + ' 圈塌陷 · 半径 ' + e.radius; }
+      else if (e.kind === 'elim') { col = rgba(mix(this.rgb[e.p], [255, 255, 255], 0.25), 1); text = this.short(m.names[e.p], 12) + ' 出局'; }
+      else if (e.kind === 'lead') { col = rgba(mix(this.rgb[e.p], [255, 255, 255], 0.25), 1); text = this.short(m.names[e.p], 12) + ' 夺得领先'; }
+      else { col = 'rgba(255,200,120,0.95)'; text = this.short(m.names[e.p], 12) + (e.kind === 'timeout' ? ' 首次超时' : e.kind === 'malformed' ? ' 输出格式错误' : ' 程序崩溃'); }
+      if (e.p != null) { ctx.fillStyle = rgba(this.rgb[e.p], 1); ctx.fillRect(Ll.x + 52, yy - 11, 4, 14); }
+      else { ctx.fillStyle = rgba(RED, 1); ctx.fillRect(Ll.x + 52, yy - 11, 4, 14); }
+      ctx.font = '500 17px ' + FONT_UI; ctx.fillStyle = col; ctx.fillText(text, Ll.x + 64, yy);
+    });
+    ctx.globalAlpha = 1;
+
+    // ---- right: player cards
+    const fl = clamp(tau, 0, T), k0 = Math.floor(fl), k1 = Math.min(T, k0 + 1), fr = easeInOut(clamp((fl - k0 - 0.25) / 0.6, 0, 1));
+    const stat = (arr, p) => arr[k0 * P + p] + (arr[k1 * P + p] - arr[k0 * P + p]) * fr;
+    let totC = 0, totT = 0;
+    for (let p = 0; p < P; p++) { totC += stat(m.statCells, p); totT += stat(m.statTroops, p); }
+    const scores = [];
+    for (let p = 0; p < P; p++) scores.push(stat(m.statCells, p) + stat(m.statTroops, p));
+    const order = [...Array(P).keys()].sort((a, b) => scores[b] - scores[a]);
+    const rank = new Array(P); order.forEach((p, i) => rank[p] = i + 1);
+    const cardH = P <= 2 ? 196 : 186, gap = P <= 2 ? 26 : 10;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = 'rgba(160,170,220,0.6)'; ctx.font = '600 15px ' + FONT_UI;
+    ctx.fillText('玩家 PLAYERS', Lr.x, Lr.y + 4);
+    const showEnd = view.endTime != null && view.endTime >= 0 && tau >= T - 1e-6;
+    for (let p = 0; p < P; p++) {
+      const cy = Lr.y + 24 + p * (cardH + gap), cx = Lr.x, cw = Lr.w;
+      const c = this.rgb[p];
+      const out = m.eliminatedAt[p] != null && m.eliminatedAt[p] <= tau + 0.05;
+      ctx.globalAlpha = out ? 0.42 : 1;
+      // card body
+      const g = ctx.createLinearGradient(cx, cy, cx + cw, cy);
+      g.addColorStop(0, rgba(c, 0.16)); g.addColorStop(1, rgba(c, 0.02));
+      ctx.fillStyle = g; ctx.fillRect(cx, cy, cw, cardH);
+      ctx.fillStyle = rgba(c, 1);
+      ctx.shadowColor = rgba(c, 1); ctx.shadowBlur = out ? 0 : 16;
+      ctx.fillRect(cx, cy, 5, cardH);
+      ctx.shadowBlur = 0;
+      // rank badge
+      ctx.font = '700 26px ' + FONT_NUM; ctx.textAlign = 'right';
+      ctx.fillStyle = rank[p] === 1 && !out ? rgba(mix(c, [255, 255, 255], 0.4), 1) : 'rgba(200,205,235,0.45)';
+      ctx.fillText(out ? '—' : '#' + rank[p], cx + cw - 14, cy + 40);
+      // name
+      ctx.textAlign = 'left';
+      this.glowText(ctx, this.short(m.names[p], 16), cx + 22, cy + 40, '700 27px ' + FONT_UI, rgba(mix(c, [255, 255, 255], 0.3), 1), out ? 0 : 12);
+      // stats
+      const cells = stat(m.statCells, p), trp = stat(m.statTroops, p);
+      ctx.font = '500 14px ' + FONT_UI; ctx.fillStyle = 'rgba(170,178,220,0.7)';
+      ctx.fillText('领土', cx + 22, cy + 78); ctx.fillText('兵力', cx + 170, cy + 78);
+      ctx.font = '700 30px ' + FONT_NUM; ctx.fillStyle = 'rgba(240,242,255,0.95)';
+      ctx.fillText(fmt(cells), cx + 22, cy + 112); ctx.fillText(fmt(trp), cx + 170, cy + 112);
+      // share bars
+      const bw = cw - 44, by = cy + (P <= 2 ? 130 : 124);
+      const sh1 = totC > 0 ? cells / totC : 0, sh2 = totT > 0 ? trp / totT : 0;
+      ctx.fillStyle = 'rgba(255,255,255,0.07)'; ctx.fillRect(cx + 22, by, bw, 6); ctx.fillRect(cx + 22, by + 14, bw, 6);
+      ctx.fillStyle = rgba(c, 0.95); ctx.fillRect(cx + 22, by, bw * sh1, 6);
+      ctx.fillStyle = rgba(mix(c, [255, 255, 255], 0.35), 0.85); ctx.fillRect(cx + 22, by + 14, bw * sh2, 6);
+      // status line
+      ctx.font = '500 14px ' + FONT_UI; ctx.textAlign = 'left';
+      let st = '', stc = 'rgba(170,178,220,0.6)';
+      const bc = (j) => m.badCum[(clamp(Math.floor(tau + 1e-6), 0, T) * P + p) * 3 + j];
+      if (out) { st = '出局 · 第 ' + m.turnNo[m.eliminatedAt[p]] + ' 回合'; stc = 'rgba(255,150,160,0.95)'; }
+      else {
+        const parts = [];
+        if (bc(0)) parts.push('超时 ×' + bc(0)); if (bc(1)) parts.push('格式错 ×' + bc(1)); if (bc(2)) parts.push('已崩溃');
+        const bk = m.bank[clamp(Math.floor(tau + 1e-6), 0, T) * P + p];
+        if (m.bankMax && bk >= 0 && bk < m.bankMax - 0.5) parts.push('备用时间 ' + (bk / 1000).toFixed(1) + 's');
+        if (parts.length) { st = parts.join('  '); stc = 'rgba(255,200,120,0.95)'; }
+        else st = '占比  领土 ' + Math.round(sh1 * 100) + '%  兵力 ' + Math.round(sh2 * 100) + '%';
+      }
+      const sy = by + (P <= 2 ? 46 : 44);
+      ctx.fillStyle = stc; ctx.fillText(st, cx + 22, sy);
+      if (showEnd && m.end.winner === p) {
+        ctx.globalAlpha = sstep(0.4, 1.2, view.endTime);
+        ctx.font = '800 15px ' + FONT_UI; ctx.textAlign = 'right';
+        ctx.fillStyle = rgba(mix(c, [255, 255, 255], 0.5), 1); ctx.fillText('★ 胜者', cx + cw - 14, sy);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // ---- bottom charts
+    const G = this.chartGeom, S = this.S;
+    const xNow = G.x0 + (T > 0 ? clamp(tau / T, 0, 1) : 0) * G.w;
+    const drawChart = (cv, y0, label) => {
+      ctx.font = '600 14px ' + FONT_UI; ctx.fillStyle = 'rgba(170,178,220,0.65)'; ctx.textAlign = 'left';
+      ctx.fillText(label, this.layout.chart.x, y0 + G.h / 2 + 5);
+      ctx.fillStyle = 'rgba(255,255,255,0.03)'; ctx.fillRect(G.x0, y0, G.w, G.h);
+      if (!view.reveal) {
+        ctx.globalAlpha = 0.18; ctx.drawImage(cv, G.x0, y0, G.w, G.h); ctx.globalAlpha = 1;
+      }
+      const vw = xNow - G.x0;
+      if (vw > 0.5) ctx.drawImage(cv, 0, 0, vw * S, G.h * S, G.x0, y0, vw, G.h);
+    };
+    drawChart(this.chartCells, G.y1, '领土占比');
+    drawChart(this.chartTroops, G.y2, '兵力占比');
+    // markers
+    for (const c of m.collapses) {
+      if (view.reveal && c.turn > tau) continue;
+      const X = G.x0 + c.turn / T * G.w;
+      ctx.fillStyle = rgba(RED, 0.55); ctx.fillRect(X - 0.5, G.y1, 1, G.y2 + G.h - G.y1);
+    }
+    for (let p = 0; p < P; p++) {
+      const kk = m.eliminatedAt[p]; if (kk == null || (view.reveal && kk > tau)) continue;
+      const X = G.x0 + kk / T * G.w;
+      ctx.strokeStyle = rgba(this.rgb[p], 0.95); ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(X - 5, G.y1 - 9); ctx.lineTo(X + 5, G.y1 - 1); ctx.moveTo(X + 5, G.y1 - 9); ctx.lineTo(X - 5, G.y1 - 1); ctx.stroke();
+    }
+    // playhead
+    ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.shadowColor = 'rgba(180,220,255,1)'; ctx.shadowBlur = 10;
+    ctx.fillRect(xNow - 1, G.y1 - 4, 2, G.y2 + G.h - G.y1 + 8);
+    ctx.shadowBlur = 0;
+    ctx.restore();
+  }
+
+  drawVictory(ctx, e) {
+    const m = this.m, W = NH.W, H = NH.H, L = this.layout.map, end = m.end;
+    const cx = L.x + L.w / 2, cy = L.y + L.h / 2 - 10;
+    ctx.save();
+    const dark = sstep(0, 0.9, e);
+    ctx.fillStyle = 'rgba(2,3,8,' + (0.74 * dark).toFixed(3) + ')';
+    ctx.fillRect(L.x - 10, L.y - 10, L.w + 20, L.h + 20);
+    const win = end.winner;
+    const c = win != null ? this.rgb[win] : [220, 225, 255];
+    // flash + rings
+    if (e < 0.45) { ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = rgba(mix(c, [255, 255, 255], 0.6), 0.32 * Math.pow(1 - e / 0.45, 2)); ctx.fillRect(0, 0, W, H); ctx.globalCompositeOperation = 'source-over'; }
+    ctx.globalCompositeOperation = 'lighter';
+    for (let w = 0; w < 3; w++) {
+      const u = (e - w * 0.18) / 1.6; if (u <= 0 || u >= 1) continue;
+      ctx.beginPath(); ctx.arc(cx, cy, 60 + 620 * easeOut(u), 0, TAU);
+      ctx.strokeStyle = rgba(c, (1 - u) * 0.75); ctx.lineWidth = 10 * (1 - u) + 1; ctx.stroke();
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    // KO slam
+    const ko = end.kind === 'ko';
+    if (ko && e < 1.9) {
+      const s = 1 + 1.6 * Math.pow(1 - clamp(e / 0.35, 0, 1), 3) + 0.25 * sstep(1.3, 1.9, e);
+      const a = clamp(e / 0.12, 0, 1) * (1 - sstep(1.3, 1.85, e));
+      ctx.save(); ctx.translate(cx, cy); ctx.scale(s, s); ctx.globalAlpha = a;
+      ctx.font = '900 200px ' + FONT_NUM; ctx.textAlign = 'center'; ctx.lineJoin = 'round';
+      ctx.lineWidth = 16; ctx.strokeStyle = 'rgba(2,3,10,0.85)'; ctx.strokeText('K.O.', 0, 0);
+      ctx.shadowColor = rgba(c, 1); ctx.shadowBlur = 70;
+      ctx.fillStyle = rgba(mix(c, [255, 255, 255], 0.75), 1); ctx.fillText('K.O.', 0, 0);
+      ctx.shadowBlur = 0;
+      ctx.restore();
+    }
+    const t0 = ko ? 1.8 : 0.35;
+    const a = sstep(t0, t0 + 0.6, e);
+    if (a > 0) {
+      ctx.globalAlpha = a;
+      const lift = (1 - easeOut(clamp((e - t0) / 0.8, 0, 1))) * 30;
+      ctx.font = '700 22px ' + FONT_UI; ctx.fillStyle = 'rgba(210,215,245,0.85)';
+      ctx.fillText(end.kind === 'draw' ? '对局结束' : '胜者  WINNER', cx, cy - 120 + lift);
+      const title = win != null ? this.short(m.names[win], 18) : '平局 DRAW';
+      this.glowText(ctx, title, cx, cy - 40 + lift, '800 96px ' + FONT_UI, rgba(mix(c, [255, 255, 255], 0.2), 1), 46, 'center');
+      ctx.font = '600 26px ' + FONT_UI; ctx.fillStyle = 'rgba(230,233,255,0.9)';
+      ctx.fillText(end.reason + ' · 第 ' + end.turn + ' 回合', cx, cy + 50 + lift);
+      // ranking row
+      if (end.scores) {
+        const ord = [...Array(m.P).keys()].sort((p, q) => (end.ranks ? end.ranks[p] - end.ranks[q] : end.scores[q] - end.scores[p]));
+        const n = ord.length, bw = 230, gap = 18, x0 = cx - (n * bw + (n - 1) * gap) / 2;
+        ord.forEach((p, i) => {
+          const X = x0 + i * (bw + gap), Y = cy + 110 + lift;
+          const pc = this.rgb[p];
+          ctx.fillStyle = rgba(pc, 0.12); ctx.fillRect(X, Y, bw, 76);
+          ctx.fillStyle = rgba(pc, 1); ctx.fillRect(X, Y, bw, 3);
+          ctx.textAlign = 'left'; ctx.font = '700 20px ' + FONT_NUM; ctx.fillStyle = 'rgba(220,225,255,0.7)';
+          ctx.fillText('#' + (end.ranks ? end.ranks[p] : i + 1), X + 12, Y + 26);
+          ctx.font = '700 20px ' + FONT_UI; ctx.fillStyle = rgba(mix(pc, [255, 255, 255], 0.3), 1);
+          ctx.fillText(this.short(m.names[p], 13), X + 52, Y + 26);
+          ctx.font = '600 22px ' + FONT_NUM; ctx.fillStyle = 'rgba(240,242,255,0.92)';
+          const ea = m.eliminatedAt[p];
+          if (ea != null && !(end.scores[p] > 0)) { ctx.font = '600 18px ' + FONT_UI; ctx.fillStyle = 'rgba(200,205,235,0.6)'; ctx.fillText('第 ' + m.turnNo[ea] + ' 回合出局', X + 12, Y + 58); }
+          else ctx.fillText(fmt(end.scores[p] || 0) + ' 分', X + 12, Y + 58);
+        });
+        ctx.textAlign = 'center';
+      }
+    }
+    ctx.restore();
+  }
+
+  drawIntro(ctx, alpha, t) {
+    const m = this.m, W = NH.W, H = NH.H;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = 'rgba(2,3,8,0.86)'; ctx.fillRect(0, 0, W, H);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const cx = W / 2, cy = H / 2;
+    const rise = (1 - easeOut(clamp(t / 1.0, 0, 1))) * 24;
+    this.glowText(ctx, 'NEON HIVE', cx, cy - 200 + rise, '800 54px ' + FONT_NUM, 'rgba(140,230,255,1)', 30, 'center');
+    ctx.font = '600 26px ' + FONT_UI; ctx.fillStyle = 'rgba(210,215,250,0.85)';
+    ctx.fillText('霓虹蜂巢 · ' + (m.mode === 'duel' ? '1 对 1 对决' : m.P + ' 人混战') + (m.seed != null ? ' · 地图 #' + m.seed : ''), cx, cy - 140 + rise);
+    const P = m.P;
+    if (P === 2) {
+      const a2 = sstep(0.3, 0.9, t);
+      ctx.globalAlpha = alpha * a2;
+      this.glowText(ctx, this.short(m.names[0], 16), cx - 60, cy + 10, '800 76px ' + FONT_UI, rgba(mix(this.rgb[0], [255, 255, 255], 0.2), 1), 40, 'right');
+      this.glowText(ctx, this.short(m.names[1], 16), cx + 60, cy + 10, '800 76px ' + FONT_UI, rgba(mix(this.rgb[1], [255, 255, 255], 0.2), 1), 40, 'left');
+      ctx.font = '800 34px ' + FONT_NUM; ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.textAlign = 'center';
+      ctx.fillText('VS', cx, cy + 12);
+    } else {
+      for (let p = 0; p < P; p++) {
+        const a2 = sstep(0.25 + p * 0.15, 0.75 + p * 0.15, t);
+        ctx.globalAlpha = alpha * a2;
+        const col = p % 2, row = Math.floor(p / 2);
+        const X = cx + (col ? 60 : -60), Y = cy - 10 + row * 96;
+        this.glowText(ctx, this.short(m.names[p], 16), X, Y, '800 64px ' + FONT_UI, rgba(mix(this.rgb[p], [255, 255, 255], 0.2), 1), 34, col ? 'left' : 'right');
+      }
+    }
+    ctx.restore();
+  }
+}
+NH.Renderer = Renderer;
+
+/* ------------------------------------------------------------------ record timeline */
+/** Returns {total, at(t) -> {tau, endTime, intro, introT}} for a scripted video. */
+NH.recordTimeline = function (model, opt) {
+  opt = opt || {};
+  const tps = opt.tps || (model.P <= 2 ? 3 : 5);
+  const I = opt.intro != null ? opt.intro : 3.2, O = opt.outro != null ? opt.outro : 6.5, lead = 0.6;
+  const play = model.T / tps;
+  const total = I + lead + play + O;
+  return {
+    total, tps,
+    at(t) {
+      if (t < I) return { tau: 0, endTime: -1, intro: t < I - 0.8 ? 1 : 1 - (t - (I - 0.8)) / 0.8, introT: t };
+      if (t < I + lead) return { tau: 0, endTime: -1, intro: 0 };
+      const tp = t - I - lead;
+      if (tp < play) return { tau: tp * tps, endTime: -1, intro: 0 };
+      return { tau: model.T, endTime: t - I - lead - play, intro: 0 };
+    }
+  };
+};
+
+root.NH = NH;
+if (typeof module !== 'undefined' && module.exports) module.exports = NH;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+/* Neon Hive replay viewer · sound effects.
+ * Every sound is synthesised here from plain maths (no audio files), so the page stays one file and the
+ * offline renderer (tools/render.js) gets exactly the same sounds as the browser.
+ *   NH.Sfx.make(type, amt)      -> Float32Array of samples at NH.Sfx.SR (mono)
+ *   NH.Sfx.events(model)        -> [{tau, type, amt}] sorted by tau; a sound starts when playback crosses tau
+ *   NH.Sfx.mixTrack(model, tl, fps, nFrames) -> Float32Array for a whole recorded video (offline render)
+ * Types: tick (each turn), clash (big battles), warn (collapse is coming), rumble (collapse lands),
+ *        lead (lead change), elim (a player is out), finish (game over on score), ko (knockout). */
+(function (root) {
+'use strict';
+const NH = root.NH || (typeof require !== 'undefined' ? require('./core.js') : null);
+const SR = 44100, TAU = Math.PI * 2;
+const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+
+function rng(seed) { let s = seed >>> 0 || 1; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296 * 2 - 1; }; }
+function buf(sec) { return new Float32Array(Math.ceil(sec * SR)); }
+/** one-pole low-pass in place */
+function lp(a, hz) { const k = 1 - Math.exp(-TAU * hz / SR); let y = 0; for (let i = 0; i < a.length; i++) { y += (a[i] - y) * k; a[i] = y; } return a; }
+function hp(a, hz) { const k = 1 - Math.exp(-TAU * hz / SR); let y = 0; for (let i = 0; i < a.length; i++) { y += (a[i] - y) * k; a[i] -= y; } return a; }
+/** soft bell: a few sine partials with their own decays */
+function bell(out, t0, f, amp, dec) {
+  const P = [[1, 1, 1], [2.01, 0.32, 0.6], [3.02, 0.12, 0.4], [4.1, 0.05, 0.3]];
+  const s0 = Math.floor(t0 * SR);
+  for (let i = s0; i < out.length; i++) {
+    const t = (i - s0) / SR, att = Math.min(1, t / 0.006);
+    let v = 0; for (const [m, a, d] of P) v += a * Math.sin(TAU * f * m * t) * Math.exp(-t / (dec * d));
+    out[i] += amp * att * v;
+  }
+}
+/** pitched drum body: sine whose pitch falls from f0 to f1 */
+function body(out, t0, f0, f1, amp, dec) {
+  const s0 = Math.floor(t0 * SR); let ph = 0;
+  for (let i = s0; i < out.length; i++) {
+    const t = (i - s0) / SR, f = f1 + (f0 - f1) * Math.exp(-t / 0.045);
+    ph += TAU * f / SR; out[i] += amp * Math.min(1, t / 0.003) * Math.exp(-t / dec) * Math.sin(ph);
+  }
+}
+function noiseBurst(out, t0, amp, dec, hz, seed) {
+  const r = rng(seed), n = buf(Math.min(out.length / SR - t0, dec * 6));
+  for (let i = 0; i < n.length; i++) n[i] = r() * Math.exp(-i / SR / dec);
+  lp(n, hz); lp(n, hz);
+  const s0 = Math.floor(t0 * SR); for (let i = 0; i < n.length && s0 + i < out.length; i++) out[s0 + i] += amp * n[i];
+}
+function fadeTail(a, sec) { const n = Math.min(a.length, Math.floor(sec * SR)); for (let i = 0; i < n; i++) a[a.length - 1 - i] *= i / n; return a; }
+
+const MAKERS = {
+  // a soft wooden tick, barely there
+  tick() {
+    const o = buf(0.09);
+    for (let i = 0; i < o.length; i++) { const t = i / SR, e = Math.exp(-t / 0.012); o[i] = 0.05 * e * (Math.sin(TAU * 1250 * t) + 0.5 * Math.sin(TAU * 2530 * t)); }
+    noiseBurst(o, 0, 0.025, 0.004, 3000, 7);
+    return fadeTail(o, 0.01);
+  },
+  // a deep thud, louder and longer for bigger battles
+  clash(amt) {
+    amt = clamp(amt, 0, 1);
+    const o = buf(0.7 + 0.4 * amt);
+    body(o, 0, 150, 46, 0.18 + 0.26 * amt, 0.16 + 0.16 * amt);
+    noiseBurst(o, 0, 0.1 + 0.12 * amt, 0.03 + 0.03 * amt, 900, 11);
+    body(o, 0.004, 320, 120, 0.05 * amt, 0.05);
+    return fadeTail(o, 0.05);
+  },
+  // a gentle rising swell before the ring falls
+  warn() {
+    const len = 1.1, o = buf(len); let p1 = 0, p2 = 0;
+    for (let i = 0; i < o.length; i++) {
+      const t = i / SR, u = t / len, f = 196 * Math.pow(2, u * 1.0);
+      p1 += TAU * f / SR; p2 += TAU * f * 1.5 / SR;
+      const env = Math.pow(u, 1.6) * (1 - Math.pow(u, 8)), trem = 0.82 + 0.18 * Math.sin(TAU * 7 * t);
+      o[i] = 0.17 * env * trem * (Math.sin(p1) + 0.45 * Math.sin(p2) + 0.15 * Math.sin(p1 * 2));
+    }
+    return fadeTail(o, 0.03);
+  },
+  // the ring collapses: low rumble that rolls away
+  rumble() {
+    const len = 2.4, o = buf(len), r = rng(23); let brown = 0, ph = 0;
+    for (let i = 0; i < o.length; i++) {
+      const t = i / SR; brown = (brown + r() * 0.04) * 0.996;
+      const env = Math.min(1, t / 0.06) * Math.exp(-t / 0.7);
+      ph += TAU * (44 - 8 * t / len) / SR;
+      o[i] = env * (0.8 * brown + 0.16 * Math.sin(ph));
+    }
+    lp(o, 260); lp(o, 400);
+    body(o, 0, 120, 38, 0.22, 0.3);
+    return fadeTail(o, 0.2);
+  },
+  // the lead changes hands: two bright notes going up
+  lead() { const o = buf(1.4); bell(o, 0, 659.3, 0.12, 0.5); bell(o, 0.11, 987.8, 0.11, 0.6); return fadeTail(o, 0.1); },
+  // a player is out: three notes going down over a soft thud
+  elim() {
+    const o = buf(1.8);
+    body(o, 0, 120, 50, 0.25, 0.22);
+    bell(o, 0.02, 523.3, 0.09, 0.5); bell(o, 0.16, 392.0, 0.09, 0.5); bell(o, 0.30, 261.6, 0.11, 0.8);
+    return fadeTail(o, 0.15);
+  },
+  // game over on score: a warm major arpeggio
+  finish() {
+    const o = buf(3.2);
+    body(o, 0, 110, 48, 0.25, 0.3);
+    [[0, 261.6], [0.09, 329.6], [0.18, 392.0], [0.30, 523.3], [0.30, 659.3]].forEach(([t, f]) => bell(o, t, f, 0.085, 1.1));
+    return fadeTail(o, 0.4);
+  },
+  // knockout: big hit, then the chord
+  ko() {
+    const o = buf(3.6);
+    body(o, 0, 170, 40, 0.55, 0.42);
+    noiseBurst(o, 0, 0.3, 0.06, 1200, 31);
+    [[0.14, 196.0], [0.14, 392.0], [0.22, 493.9], [0.30, 587.3], [0.42, 784.0]].forEach(([t, f]) => bell(o, t, f, 0.085, 1.2));
+    return fadeTail(o, 0.4);
+  },
+};
+
+const cache = new Map();
+function make(type, amt) {
+  const key = type === 'clash' ? type + ':' + Math.round(clamp(amt || 0, 0, 1) * 8) : type;
+  if (!cache.has(key)) cache.set(key, MAKERS[type](type === 'clash' ? Math.round(clamp(amt || 0, 0, 1) * 8) / 8 : amt));
+  return cache.get(key);
+}
+
+/** When each sound plays, in turn units (tau). Turn k animates while tau goes from k-1 to k. */
+function events(m) {
+  const ev = [], T = m.T;
+  for (let k = 1; k <= T; k++) ev.push({ tau: k - 1 + 0.02, type: 'tick', amt: 0 });
+  // battle size of each turn: troops thrown into fights
+  const size = new Float64Array(T + 1);
+  for (let k = 1; k <= T; k++) {
+    const t = m.raw && m.raw.turns && m.raw.turns[k - 1];
+    if (!t || !Array.isArray(t.fights)) continue;
+    let s = 0;
+    for (const fg of t.fights) { if (!Array.isArray(fg)) continue; for (let j = 2; j < fg.length; j++) s += (fg[j] && fg[j][1]) || 0; }
+    size[k] = s;
+  }
+  const nz = Array.from(size).filter(v => v > 0).sort((a, b) => a - b);
+  if (nz.length) {
+    const thr = Math.max(40, nz[Math.floor(nz.length * 0.72)]), mx = nz[nz.length - 1];
+    let lastK = -9;
+    for (let k = 1; k <= T; k++) {
+      if (size[k] < thr) continue;
+      const amt = clamp(Math.sqrt((size[k] - thr * 0.5) / (mx - thr * 0.5 || 1)), 0.15, 1);
+      if (k - lastK < 2 && amt < 0.75) continue;
+      ev.push({ tau: k - 1 + 0.25, type: 'clash', amt }); lastK = k;
+    }
+  }
+  for (const c of m.collapses) {
+    if (c.turn - 2.4 > 0) ev.push({ tau: c.turn - 2.4, type: 'warn', amt: 0 });
+    ev.push({ tau: Math.max(0.01, c.turn - 1 + 0.2), type: 'rumble', amt: 0 });
+  }
+  for (const e of m.events || []) {
+    if (e.kind === 'lead') ev.push({ tau: Math.max(0.01, e.turn - 1 + 0.45), type: 'lead', amt: 0 });
+    if (e.kind === 'elim' && !(m.end && m.end.kind === 'ko' && e.turn >= T)) ev.push({ tau: Math.max(0.01, e.turn - 1 + 0.55), type: 'elim', amt: 0 });
+  }
+  ev.push({ tau: T - 0.001, type: m.end && m.end.kind === 'ko' ? 'ko' : 'finish', amt: 0 });
+  ev.sort((a, b) => a.tau - b.tau);
+  return ev;
+}
+
+/** Mix the whole sound track of a recorded video (same timeline as the frames). */
+function mixTrack(m, tl, fps, nFrames, gain) {
+  gain = gain == null ? 0.9 : gain;
+  const ev = events(m), out = new Float32Array(Math.ceil(nFrames / fps * SR) + SR);
+  let prev = -1, j = 0, lastTick = -1;
+  for (let f = 0; f < nFrames; f++) {
+    const s = tl.at(f / fps), tau = s.intro > 0 && s.tau === 0 ? -1 : s.tau;
+    while (j < ev.length && ev[j].tau <= tau) {
+      if (ev[j].tau > prev) {
+        const e = ev[j], t = f / fps;
+        if (!(e.type === 'tick' && t - lastTick < 0.12)) {
+          if (e.type === 'tick') lastTick = t;
+          const b = make(e.type, e.amt), s0 = Math.floor(t * SR);
+          for (let i = 0; i < b.length && s0 + i < out.length; i++) out[s0 + i] += b[i];
+        }
+      }
+      j++;
+    }
+    prev = tau;
+  }
+  for (let i = 0; i < out.length; i++) out[i] = Math.tanh(out[i] * gain * 1.2) / 1.2;
+  return out;
+}
+function wav(samples) {
+  const n = samples.length, b = new ArrayBuffer(44 + n * 2), v = new DataView(b);
+  const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, SR, true); v.setUint32(28, SR * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, clamp(Math.round(samples[i] * 32767), -32768, 32767), true);
+  return new Uint8Array(b);
+}
+
+NH.Sfx = { SR, make, events, mixTrack, wav, types: Object.keys(MAKERS) };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+/* Neon Hive replay viewer · paper style (layout A, chosen 2026-12-15).
+ * Flat paper palette, a flat 2D sand-table board (darker = more troops; the old 3D columns stay behind board:'3d'), broadcast scoreboard, player cards on both sides,
+ * an advantage bar estimated from the score, a clickable win-rate curve, a commentary note and a collapse card.
+ * Same interface as NH.Renderer in core.js: new NH.PaperRenderer(model, {makeCanvas, scale, colors}).render(ctx, view)
+ * No glow, no flashes: every change eases in over the turn. */
+(function (root) {
+'use strict';
+const NH = root.NH || (typeof require !== 'undefined' ? require('./core.js') : null);
+const W = 1920, H = 1080, SQ3 = Math.sqrt(3), TILT = 0.56;
+const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const easeOut = t => 1 - Math.pow(1 - t, 3);
+const lerp = (a, b, t) => a + (b - a) * t;
+const hex2rgb = h => { h = String(h).replace('#', ''); if (h.length === 3) h = h.split('').map(c => c + c).join(''); const n = parseInt(h, 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const css = (c, a) => a == null || a >= 1 ? 'rgb(' + (c[0] | 0) + ',' + (c[1] | 0) + ',' + (c[2] | 0) + ')' : 'rgba(' + (c[0] | 0) + ',' + (c[1] | 0) + ',' + (c[2] | 0) + ',' + (+a).toFixed(3) + ')';
+const fmt = n => { n = Math.round(n); if (n >= 100000) return Math.round(n / 1000) + 'k'; return n.toLocaleString('en-US'); };
+
+NH.PAPER_COLORS = ['#3F6A9E', '#B85C45', '#5E8B5A', '#B58A3C', '#7A5C9E', '#3E8A8A', '#9E5C7A', '#6B6B6B'];
+const PAPER = hex2rgb('#F0EBE1'), CARD = '#FAF7F1', INK = '#25231F', SOFT = '#857E72', RULE = '#DCD5C8';
+const SHADE = hex2rgb('#2A2520'), NEUT = hex2rgb('#E2DBCD'), ROCK = hex2rgb('#B5AC9C'), PLATE = '#D9D1C2', RED = '#A8473A';
+const FONT = '"Inter","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC","Source Han Sans SC","WenQuanYi Zen Hei",system-ui,sans-serif';
+const F = (w, px) => w + ' ' + px + 'px ' + FONT;
+const CORN = []; for (let i = 0; i < 6; i++) { const a = (60 * i - 30) * Math.PI / 180; CORN.push([Math.cos(a), Math.sin(a)]); }
+
+function rrect(x, X, Y, w, h, r) {
+  x.beginPath(); x.moveTo(X + r, Y); x.lineTo(X + w - r, Y); x.quadraticCurveTo(X + w, Y, X + w, Y + r); x.lineTo(X + w, Y + h - r);
+  x.quadraticCurveTo(X + w, Y + h, X + w - r, Y + h); x.lineTo(X + r, Y + h); x.quadraticCurveTo(X, Y + h, X, Y + h - r); x.lineTo(X, Y + r); x.quadraticCurveTo(X, Y, X + r, Y); x.closePath();
+}
+function card(x, X, Y, w, h) { x.fillStyle = CARD; rrect(x, X, Y, w, h, 14); x.fill(); x.strokeStyle = RULE; x.lineWidth = 1; x.stroke(); }
+function short(s, n) { s = String(s); let w = 0, out = ''; for (const ch of s) { w += ch.charCodeAt(0) > 255 ? 2 : 1; if (w > n) return out + '…'; out += ch; } return out; }
+function wrap(x, text, X, Y, w, lh, maxLines) {
+  const toks = String(text).match(/[A-Za-z0-9_.,:%\-+]+|\s+|[^\sA-Za-z0-9_.,:%\-+]/g) || [];
+  let line = '', y = Y, n = 1;
+  for (const tk of toks) {
+    if (line && x.measureText(line + tk).width > w && !/^[，。、：；！？）)\s]/.test(tk)) {
+      if (maxLines && n >= maxLines) { x.fillText(line.replace(/.$/, '…'), X, y); return y; }
+      x.fillText(line, X, y); line = tk.trim() ? tk : ''; y += lh; n++;
+    } else line += tk;
+  }
+  if (line) x.fillText(line, X, y); return y;
+}
+
+class PaperRenderer {
+  constructor(m, opts) {
+    this.m = m; this.o = opts || {}; this.S = this.o.scale || 1; this.makeCanvas = this.o.makeCanvas;
+    const cols = (this.o.colors && this.o.colors.length ? this.o.colors : []).concat(NH.PAPER_COLORS);
+    this.rgb = []; for (let p = 0; p < Math.max(8, m.P); p++) this.rgb.push(hex2rgb(cols[p % cols.length]));
+    this.hex = this.rgb.map(c => css(c));
+    const P = m.P, N = m.N, T = m.T;
+    this.layout = { map: { x: 400, y: 182, w: 1120, h: 690 }, chart: { x: 50, y: 890, w: 1820, h: 168 } };
+    // mirror so that seat 0 starts on the left (a reflection keeps every adjacency)
+    let s0 = -1; for (let i = 0; i < N; i++) if (m.spawnOf[i] === 0) { s0 = i; break; }
+    this.flip = s0 >= 0 && m.px[s0] > 0.01 ? -1 : 1;
+    this.fx = Float32Array.from(m.px, v => v * this.flip);
+    this.order = Array.from({ length: N }, (_, i) => i).sort((a, b) => (m.py[a] - m.py[b]) || (this.fx[a] - this.fx[b]));
+    this.topX = new Float32Array(N); this.topY = new Float32Array(N); this.hgt = new Float32Array(N); this.vis = new Uint8Array(N);
+    this.lastSc = 0;
+    this.flat = (this.o.board || '2d') !== '3d';
+    this.rims = new Map(); this.frontCache = new Map();
+    // per-turn derived series
+    this.score = new Float32Array((T + 1) * P);
+    for (let k = 0; k <= T; k++) for (let p = 0; p < P; p++) this.score[k * P + p] = m.statCells[k * P + p] + m.statTroops[k * P + p];
+    this.adv = new Float32Array((T + 1) * P);
+    for (let k = 0; k <= T; k++) { const a = this.advOf(Array.from({ length: P }, (_, p) => this.score[k * P + p])); for (let p = 0; p < P; p++) this.adv[k * P + p] = a[p]; }
+    // column height reference: the tallest stack, smoothed so columns do not jump
+    const raw = new Float32Array(T + 1);
+    for (let k = 0; k <= T; k++) { let mx = 0; const o = k * N; for (let i = 0; i < N; i++) if (m.owner[o + i] >= 0 && m.troops[o + i] > mx && m.voidFrom[i] > k) mx = m.troops[o + i]; raw[k] = Math.max(120, mx); }
+    this.tref = new Float32Array(T + 1); this.tref[0] = raw[0];
+    for (let k = 1; k <= T; k++) this.tref[k] = this.tref[k - 1] + (raw[k] - this.tref[k - 1]) * 0.3;
+    this.totalEnergy = new Int16Array(T + 1); this.energyOf = new Int16Array((T + 1) * P); this.bigOf = new Int32Array((T + 1) * P);
+    for (let k = 0; k <= T; k++) { const o = k * N; for (let i = 0; i < N; i++) { if (m.voidFrom[i] <= k) continue; const w = m.owner[o + i]; if (m.energy[i]) { this.totalEnergy[k]++; if (w >= 0) this.energyOf[k * P + w]++; } if (w >= 0 && m.troops[o + i] > this.bigOf[k * P + w]) this.bigOf[k * P + w] = m.troops[o + i]; } }
+    this.hotCache = new Map(); this.noteCache = new Map();
+    this.marks = this.buildMarks();
+    if (this.makeCanvas) this.prepBackground();
+  }
+
+  /** Advantage estimate from the score only: the engine has no evaluation. 2 players: tanh-sharpened, more: plain share. */
+  advOf(s) {
+    const tot = s.reduce((a, b) => a + b, 0) || 1;
+    if (s.length === 2) { const p = 0.5 + 0.5 * Math.tanh(8 * (s[0] - s[1]) / tot); return [p, 1 - p]; }
+    return s.map(v => v / tot);
+  }
+
+  prepBackground() {
+    const S = this.S, cv = this.makeCanvas(W * S, H * S), x = cv.getContext('2d');
+    x.setTransform(S, 0, 0, S, 0, 0);
+    x.fillStyle = css(PAPER); x.fillRect(0, 0, W, H);
+    x.strokeStyle = 'rgba(120,105,80,0.06)'; x.lineWidth = 1;
+    for (let g = 0; g <= W; g += 48) { x.beginPath(); x.moveTo(g + 0.5, 0); x.lineTo(g + 0.5, H); x.stroke(); }
+    for (let g = 0; g <= H; g += 48) { x.beginPath(); x.moveTo(0, g + 0.5); x.lineTo(W, g + 0.5); x.stroke(); }
+    this.bg = cv;
+    const pc = this.makeCanvas(12, 12), px = pc.getContext('2d');
+    px.fillStyle = '#E6DFD2'; px.fillRect(0, 0, 12, 12);
+    px.strokeStyle = 'rgba(120,105,80,0.22)'; px.lineWidth = 1;
+    px.beginPath(); px.moveTo(-3, 15); px.lineTo(15, -3); px.moveTo(-3, 3); px.lineTo(3, -3); px.moveTo(9, 15); px.lineTo(15, 9); px.stroke();
+    this.hatchCanvas = pc;
+  }
+
+  /* ---------- turn bookkeeping ---------- */
+  stateIndex(tau) { return clamp(Math.floor(tau + 0.5), 0, this.m.T); }
+  frac(tau) { const k = clamp(Math.ceil(tau - 1e-9), 0, this.m.T); const kp = Math.max(0, k - 1); return { k, kp, f: k === 0 ? 1 : sstep(0.05, 0.85, tau - kp) }; }
+  stat(arr, k, kp, f, p) { const P = this.m.P; return lerp(arr[kp * P + p], arr[k * P + p], f); }
+
+  /** hottest front of turn k: the border edge whose 3-hex neighbourhood carries the most troops */
+  hot(k) {
+    if (this.hotCache.has(k)) return this.hotCache.get(k);
+    const m = this.m, N = m.N, P = m.P, o = k * N, own = m.owner, tr = m.troops, fx = this.fx, py = m.py;
+    const alive = i => m.voidFrom[i] > k;
+    const edges = [];
+    for (let i = 0; i < N; i++) {
+      const wi = own[o + i]; if (wi < 0 || !alive(i)) continue;
+      for (let d = 0; d < 6; d++) {
+        const j = m.nbr[i * 6 + d]; if (j < i || !alive(j)) continue; const wj = own[o + j];
+        if (wj < 0 || wj === wi) continue;
+        edges.push([i, j, (fx[i] + fx[j]) / 2, (py[i] + py[j]) / 2, tr[o + i] + tr[o + j]]);
+      }
+    }
+    let best = null, bh = -1;
+    for (const e of edges) { let h = 0; for (const g of edges) { const dx = g[2] - e[2], dy = g[3] - e[3]; if (dx * dx + dy * dy < 9) h += g[4]; } if (h > bh) { bh = h; best = e; } }
+    const res = { cells: new Set(), troops: new Array(P).fill(0), cx: 0, cy: 0, ok: !!best };
+    if (best) {
+      let n = 0;
+      for (const g of edges) { const dx = g[2] - best[2], dy = g[3] - best[3]; if (dx * dx + dy * dy < 9) { res.cells.add(g[0]); res.cells.add(g[1]); res.cx += g[2]; res.cy += g[3]; n++; } }
+      res.cx /= n; res.cy /= n;
+      for (let i = 0; i < N; i++) if (alive(i) && own[o + i] >= 0) { const dx = fx[i] - best[2], dy = py[i] - best[3]; if (dx * dx + dy * dy < 12) res.troops[own[o + i]] += tr[o + i]; }
+    }
+    if (this.hotCache.size > 400) this.hotCache.clear();
+    this.hotCache.set(k, res); return res;
+  }
+
+  radiusVis(tau) { const { k, kp, f } = this.frac(tau); return lerp(this.m.radiusAt[kp], this.m.radiusAt[k], f); }
+  camRadius(tau, mode) {
+    const m = this.m;
+    if (mode !== 'storm') return m.R + 0.35;
+    let r = m.R + 0.35, prev = m.R;
+    for (const c of m.collapses) { const drop = prev - m.radiusAt[c.turn]; prev = m.radiusAt[c.turn]; r -= drop * sstep(c.turn - 0.4, c.turn + 1.6, tau); }
+    return Math.max(r + 0.6, m.minRadius + 1.4);
+  }
+  camera(tau, view) {
+    const L = this.layout.map, Rv = this.camRadius(tau, view.cam) + 0.15;
+    if (this.flat) {
+      const sc = Math.min(L.w / (SQ3 * (2 * Rv + 1)), (L.h - 8) / (3 * Rv + 2)) * (view.zoom || 1);
+      return { sc, ox: L.x + L.w / 2 + (view.panX || 0), oy: L.y + L.h / 2 + (view.panY || 0) };
+    }
+    let sc = Math.min(L.w / (SQ3 * (2 * Rv + 1)), L.h / ((3 * Rv + 1.5) * TILT + 3.4));
+    sc *= view.zoom || 1;
+    return { sc, ox: L.x + L.w / 2 + (view.panX || 0), oy: L.y + L.h / 2 + 1.55 * sc / (view.zoom || 1) + (view.panY || 0) };
+  }
+  /** screen point -> cell index, using the column tops of the last frame (front-most first) */
+  pick(x, y) {
+    if (!this.lastSc) return -1;
+    const s = this.lastSc;
+    if (this.flat) {
+      let best = -1, bd = 0.8;
+      for (let i = 0; i < this.m.N; i++) { if (!this.vis[i]) continue; const dx = (x - this.topX[i]) / s, dy = (y - this.topY[i]) / s, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = i; } }
+      return best;
+    }
+    for (let n = this.order.length - 1; n >= 0; n--) {
+      const i = this.order[n]; if (!this.vis[i]) continue;
+      const dx = (x - this.topX[i]) / s, dy = (y - this.topY[i]) / (s * TILT);
+      if (dx * dx + dy * dy < 0.8) return i;
+      // side faces
+      if (Math.abs(dx) < 0.85 && y > this.topY[i] && y < this.topY[i] + this.hgt[i] + s * TILT * 0.5) return i;
+    }
+    return -1;
+  }
+  cellInfo(i, tau) {
+    const m = this.m, k = this.stateIndex(tau);
+    return { q: m.cq[i], r: m.cr[i], ring: m.ring[i], mountain: !!m.mountain[i], energy: !!m.energy[i], void: m.voidFrom[i] <= k,
+      owner: m.owner[k * m.N + i], troops: m.troops[k * m.N + i], turn: m.turnNo[k] };
+  }
+
+  /* ---------- frame ---------- */
+  render(ctx, view) {
+    const m = this.m, S = this.S, tau = clamp(view.tau, 0, m.T);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    if (this.bg) ctx.drawImage(this.bg, 0, 0); else { ctx.fillStyle = css(PAPER); ctx.fillRect(0, 0, W * S, H * S); }
+    ctx.setTransform(S, 0, 0, S, 0, 0);
+    ctx.textBaseline = 'alphabetic';
+    if (this.flat) this.drawBoardFlat(ctx, tau, view); else this.drawBoard(ctx, tau, view);
+    this.drawHUD(ctx, tau, view);
+    if (view.endTime != null && view.endTime >= 0 && tau >= m.T - 1e-6) this.drawVictory(ctx, view.endTime);
+    if (view.intro > 0) this.drawIntro(ctx, view.intro, view.introT || 0);
+    ctx.restore();
+  }
+
+  colH(t, w, i, tref, sc) {
+    if (this.m.mountain[i]) return 0.5 * sc;
+    if (w < 0) return (t > 0 ? 0.16 : 0.1) * sc;
+    return sc * (0.24 + 2.9 * Math.min(1.25, Math.sqrt(t / tref)));
+  }
+
+  drawBoard(x, tau, view) {
+    const m = this.m, N = m.N, L = this.layout.map;
+    const cam = this.camera(tau, view), sc = cam.sc, ox = cam.ox, oy = cam.oy;
+    const { k, kp, f } = this.frac(tau);
+    const tref = lerp(this.tref[kp], this.tref[k], f);
+    x.save();
+    x.beginPath(); x.rect(L.x - 20, L.y - 10, L.w + 40, L.h + 14); x.clip();
+    // ground plates: whole original map hatched, live area solid
+    const plate = (R, dy, fill) => {
+      x.beginPath();
+      for (let j = 0; j < 6; j++) { const a = Math.PI / 3 * j, r = SQ3 * (R + 0.55) * sc; x.lineTo(ox + Math.cos(a) * r, oy + Math.sin(a) * r * TILT + dy); }
+      x.closePath(); x.fillStyle = fill; x.fill();
+    };
+    const outerR = view.cam === 'storm' ? Math.min(m.R, this.camRadius(tau, 'storm') + 1.6) : m.R;
+    plate(outerR, sc * 0.28, '#D3CBBB');
+    if (this.hatchCanvas && this._patCtx !== x) { try { this._pat = x.createPattern(this.hatchCanvas, 'repeat'); } catch (e) { this._pat = null; } this._patCtx = x; }
+    plate(outerR, 0, this._pat || '#E6DFD2');
+    const rv = this.radiusVis(tau);
+    plate(rv, sc * 0.22, '#C9C0AF');
+    plate(rv, 0, PLATE);
+    // next collapse warning: steady ramp, never blinking
+    const nc = m.collapses.find(c => c.turn > tau + 1e-6) || null;
+    const warn = nc ? sstep(nc.turn - 3.2, nc.turn - 1, tau) : 0;
+    if (warn > 0.01) {
+      x.save(); x.setLineDash([sc * 0.35, sc * 0.25]);
+      x.beginPath();
+      for (let j = 0; j < 6; j++) { const a = Math.PI / 3 * j, r = SQ3 * (nc.ring - 1 + 0.55) * sc; x.lineTo(ox + Math.cos(a) * r, oy + Math.sin(a) * r * TILT); }
+      x.closePath(); x.strokeStyle = css(hex2rgb(RED), 0.85 * warn); x.lineWidth = Math.max(1.5, sc * 0.08); x.stroke();
+      x.restore();
+    }
+    const own = m.owner, tr = m.troops, oA = kp * N, oB = k * N;
+    const hotA = this.hot(kp), hotB = this.hot(k);
+    const fights = this.fightsAt(k);
+    const ft = tau - kp;
+    this.vis.fill(0);
+    const C = CORN;
+    for (const i of this.order) {
+      const vf = m.voidFrom[i];
+      if (vf <= kp && !(kp === 0 && vf === 0)) continue;
+      const dying = vf === k && k > kp ? f : 0;
+      if (dying >= 1) continue;
+      const w0 = own[oA + i], w1 = own[oB + i];
+      const base = w => m.mountain[i] ? ROCK : w >= 0 ? this.rgb[w] : NEUT;
+      const h0 = this.colH(tr[oA + i], w0, i, tref, sc), h1 = this.colH(tr[oB + i], w1, i, tref, sc);
+      let col, h;
+      if (w0 !== w1 && !dying) {
+        // a capture: the old column sinks, the colour turns at the bottom, the new column rises
+        const lo = 0.12 * sc, g = sstep(0.4, 0.6, f);
+        col = mix(base(w0), base(w1), g);
+        h = f < 0.5 ? lerp(h0, lo, sstep(0, 0.5, f)) : lerp(lo, h1, sstep(0.5, 1, f));
+      } else { col = base(w0); h = lerp(h0, h1, f); }
+      if (dying > 0) { col = mix(col, hex2rgb(PLATE), dying); h *= 1 - dying; }
+      const X = ox + this.fx[i] * sc, Y = oy + m.py[i] * sc * TILT;
+      if (X < L.x - 60 || X > L.x + L.w + 60 || Y < L.y - 200 || Y > L.y + L.h + 60) continue;
+      const s = sc * 0.94 * (1 - 0.35 * dying);
+      x.globalAlpha = 1 - dying * 0.6;
+      const tp = j => [X + C[j][0] * s, Y + C[j][1] * s * TILT - h];
+      for (const [a, b, sh] of [[1, 2, 0.34], [2, 3, 0.18]]) {
+        const A = tp(a), B = tp(b);
+        x.beginPath(); x.moveTo(A[0], A[1]); x.lineTo(B[0], B[1]); x.lineTo(B[0], B[1] + h); x.lineTo(A[0], A[1] + h); x.closePath();
+        x.fillStyle = css(mix(col, SHADE, sh)); x.fill();
+      }
+      x.beginPath(); for (let j = 0; j < 6; j++) { const p = tp(j); j ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1]); } x.closePath();
+      x.fillStyle = css(m.mountain[i] ? mix(col, [255, 255, 255], 0.12) : col); x.fill();
+      x.globalAlpha = 1;
+      this.topX[i] = X; this.topY[i] = Y - h; this.hgt[i] = h; this.vis[i] = 1;
+      if (m.mountain[i]) {
+        const cy = Y - h; x.strokeStyle = 'rgba(60,50,40,0.45)'; x.lineWidth = Math.max(0.8, sc * 0.04);
+        x.beginPath(); x.moveTo(X - s * 0.4, cy + s * 0.1); x.lineTo(X - s * 0.13, cy - s * 0.12); x.lineTo(X + s * 0.05, cy + s * 0.02); x.lineTo(X + s * 0.19, cy - s * 0.14); x.lineTo(X + s * 0.42, cy + s * 0.1); x.stroke();
+      }
+      if (m.energy[i] && !dying) {
+        const cy = Y - h, r = s * 0.22, ow = f < 0.5 ? w0 : w1;
+        x.fillStyle = ow >= 0 ? 'rgba(250,247,241,0.95)' : '#8E8676';
+        x.beginPath(); x.moveTo(X, cy - r * TILT); x.lineTo(X + r, cy); x.lineTo(X, cy + r * TILT); x.lineTo(X - r, cy); x.closePath(); x.fill();
+      }
+      // outlines: main front (cross-faded between turns), doomed ring, hover
+      const ha = (hotA.cells.has(i) ? 1 - f : 0) + (hotB.cells.has(i) ? f : 0);
+      const doomed = warn > 0.01 && vf === nc.turn;
+      if (ha > 0.02 || doomed || view.hover === i) {
+        x.beginPath(); for (let j = 0; j < 6; j++) { const p = tp(j); j ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1]); } x.closePath();
+        if (doomed) { x.strokeStyle = css(hex2rgb(RED), 0.75 * warn); x.lineWidth = Math.max(1.2, sc * 0.06); x.stroke(); }
+        if (ha > 0.02) { x.strokeStyle = css([37, 35, 31], ha); x.lineWidth = Math.max(1.5, sc * 0.085); x.stroke(); }
+        if (view.hover === i) { x.strokeStyle = INK; x.lineWidth = Math.max(2, sc * 0.12); x.stroke(); }
+      }
+    }
+    this.lastSc = sc;
+    // fights of this turn: a thin ink ring that widens and fades, no flash
+    if (fights.length && k > 0) {
+      const u = clamp((ft - 0.1) / 0.9, 0, 1);
+      if (u > 0 && u < 1) for (const fg of fights) {
+        const i = m.idx(fg.q, fg.r); if (i < 0 || !this.vis[i]) continue;
+        const c = fg.win >= 0 ? mix(this.rgb[fg.win], SHADE, 0.35) : [37, 35, 31];
+        const r = sc * (0.55 + 0.55 * easeOut(u));
+        x.beginPath(); x.ellipse(this.topX[i], this.topY[i], r, r * TILT, 0, 0, Math.PI * 2);
+        x.strokeStyle = css(c, 0.55 * (1 - u) * fg.mag); x.lineWidth = Math.max(1, sc * 0.07); x.stroke();
+      }
+    }
+    if (view.orders) this.drawOrders(x, tau, cam);
+    // labels: the tallest stacks and the main front pin
+    const placed = [];
+    const pins = [];
+    const pinFor = (hs) => {
+      let top = Infinity; for (const i of hs.cells) if (this.vis[i]) top = Math.min(top, this.topY[i]);
+      return top === Infinity ? null : { X: ox + hs.cx * sc, Y: top - 46, troops: hs.troops };
+    };
+    const pA = hotA.ok ? pinFor(hotA) : null, pB = hotB.ok ? pinFor(hotB) : null;
+    if (pA && pB && Math.hypot(pA.X - pB.X, pA.Y - pB.Y) < 300) pins.push({ X: lerp(pA.X, pB.X, f), Y: lerp(pA.Y, pB.Y, f), a: 1, troops: pA.troops.map((v, p) => lerp(v, pB.troops[p], f)) });
+    else {
+      if (pA && f < 0.5) pins.push(Object.assign(pA, { a: 1 - sstep(0, 0.5, f) }));
+      if (pB && f >= 0.5) pins.push(Object.assign(pB, { a: sstep(0.5, 1, f) }));
+      if (pA && !pB && f >= 0.5) pins.push(Object.assign(pA, { a: 1 - sstep(0.5, 1, f) }));
+      if (pB && !pA && f < 0.5) pins.push(Object.assign(pB, { a: sstep(0, 0.5, f) }));
+    }
+    for (const p of pins) placed.push([p.X, p.Y, 240]);
+    if (view.numbers !== false) {
+      const cand = new Map();
+      const top = (kk, wgt) => {
+        const o = kk * N, arr = [];
+        for (let i = 0; i < N; i++) if (m.voidFrom[i] > kk && own[o + i] >= 0) arr.push(i);
+        arr.sort((a, b) => tr[o + b] - tr[o + a]);
+        for (const i of arr.slice(0, 10)) cand.set(i, (cand.get(i) || 0) + wgt);
+      };
+      top(kp, 1 - f); top(k, f);
+      const list = [...cand.entries()].filter(e => e[1] > 0.02).sort((a, b) => (tr[oB + b[0]] + tr[oA + b[0]]) - (tr[oB + a[0]] + tr[oA + a[0]]));
+      let n = 0; const maxN = m.P <= 2 ? 7 : 8;
+      x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = F(700, 14);
+      for (const [i, a] of list) {
+        if (n >= maxN || !this.vis[i]) continue;
+        const X = this.topX[i], Y = this.topY[i] - 20;
+        if (placed.some(([px, py, pw]) => Math.abs(px - X) < pw / 2 + 34 && Math.abs(py - Y) < 28)) continue;
+        placed.push([X, Y, 64]); n++;
+        const t = fmt(lerp(tr[oA + i], tr[oB + i], f)), w = x.measureText(t).width + 14;
+        x.globalAlpha = Math.min(1, a);
+        x.fillStyle = CARD; rrect(x, X - w / 2, Y - 11, w, 22, 11); x.fill(); x.strokeStyle = INK; x.lineWidth = 1; x.stroke();
+        x.fillStyle = INK; x.fillText(t, X, Y + 1);
+      }
+      x.globalAlpha = 1;
+    }
+    for (const p of pins) {
+      x.globalAlpha = p.a;
+      x.strokeStyle = INK; x.lineWidth = 1.5; x.beginPath(); x.moveTo(p.X, p.Y + 18); x.lineTo(p.X, p.Y + 40); x.stroke();
+      const parts = p.troops.map((v, q) => [v, q]).filter(e => e[0] > 0.5).sort((a, b) => b[0] - a[0]).slice(0, 3);
+      x.font = F(700, 16); x.textAlign = 'left'; x.textBaseline = 'middle';
+      const head = '主战场  ';
+      let w = x.measureText(head).width + 34; const segs = [];
+      parts.forEach(([v, q], j) => { const t = (j ? ' : ' : '') + fmt(v); segs.push([t, q]); w += x.measureText(t).width; });
+      let X = p.X - w / 2;
+      x.fillStyle = INK; rrect(x, X, p.Y - 16, w, 34, 17); x.fill();
+      X += 17; x.fillStyle = CARD; x.fillText(head, X, p.Y + 1); X += x.measureText(head).width;
+      for (const [t, q] of segs) { x.fillStyle = css(mix(this.rgb[q], [255, 255, 255], 0.45)); x.fillText(t, X, p.Y + 1); X += x.measureText(t).width; }
+    }
+    x.globalAlpha = 1; x.textBaseline = 'alphabetic';
+    x.restore();
+  }
+
+  /* ---------- flat 2D sand table (default board) ---------- */
+  rimEdges(R) {
+    if (this.rims.has(R)) return this.rims.get(R);
+    const m = this.m, out = [];
+    for (let i = 0; i < m.N; i++) if (m.ring[i] === R) for (let d = 0; d < 6; d++) { const j = m.nbr[i * 6 + d]; if (j >= 0 && m.ring[j] <= R) continue; out.push(i * 6 + d); }
+    this.rims.set(R, out); return out;
+  }
+  fronts(k) {
+    if (this.frontCache.has(k)) return this.frontCache.get(k);
+    const m = this.m, N = m.N, o = k * N, own = m.owner, out = new Map();
+    for (let i = 0; i < N; i++) {
+      const wi = own[o + i]; if (wi < 0 || m.voidFrom[i] <= k) continue;
+      for (let d = 0; d < 6; d++) {
+        const j = m.nbr[i * 6 + d]; if (j < i || m.voidFrom[j] <= k) continue;
+        const wj = own[o + j]; if (wj < 0 || wj === wi) continue;
+        out.set(i * 6 + d, 1);
+      }
+    }
+    const hs = this.hot(k);
+    for (const e of out.keys()) { const i = (e / 6) | 0, j = m.nbr[e]; if (hs.cells.has(i) && hs.cells.has(j)) out.set(e, 2); }
+    if (this.frontCache.size > 400) this.frontCache.clear();
+    this.frontCache.set(k, out); return out;
+  }
+  edgeXY(e, ox, oy, sc) {
+    const i = (e / 6) | 0, d = e % 6, X = ox + this.fx[i] * sc, Y = oy + this.m.py[i] * sc, a = CORN[d], b = CORN[(d + 1) % 6], fl = this.flip;
+    return [X + fl * a[0] * sc, Y + a[1] * sc, X + fl * b[0] * sc, Y + b[1] * sc];
+  }
+  strokeEdges(x, list, ox, oy, sc) {
+    x.beginPath();
+    for (const e of list) { const p = this.edgeXY(e, ox, oy, sc); x.moveTo(p[0], p[1]); x.lineTo(p[2], p[3]); }
+    x.stroke();
+  }
+
+  drawBoardFlat(x, tau, view) {
+    const m = this.m, N = m.N, L = this.layout.map;
+    const cam = this.camera(tau, view), sc = cam.sc, ox = cam.ox, oy = cam.oy;
+    const { k, kp, f } = this.frac(tau);
+    const tref = lerp(this.tref[kp], this.tref[k], f), ref = Math.max(40, tref * 0.35);
+    const own = m.owner, tr = m.troops, oA = kp * N, oB = k * N;
+    const fl = this.flip, C = CORN;
+    const hexAt = (X, Y, s) => { x.moveTo(X + fl * C[0][0] * s, Y + C[0][1] * s); for (let j = 1; j < 6; j++) x.lineTo(X + fl * C[j][0] * s, Y + C[j][1] * s); x.closePath(); };
+    const inView = (X, Y) => X > L.x - 40 && X < L.x + L.w + 40 && Y > L.y - 40 && Y < L.y + L.h + 40;
+    x.save();
+    x.beginPath(); x.rect(L.x - 12, L.y - 14, L.w + 24, L.h + 24); x.clip();
+    x.lineJoin = 'round'; x.lineCap = 'round';
+    // collapsed cells simply leave the picture: the board shrinks with the safe zone
+    const nc = m.collapses.find(c => c.turn > tau + 1e-6) || null;
+    const warn = nc ? sstep(nc.turn - 3.2, nc.turn - 1, tau) : 0;
+    const MID = hex2rgb('#ECE6DB'), RR = hex2rgb(RED);
+    const colOf = (w, t, i) => {
+      if (m.mountain[i]) return hex2rgb('#C6BBA6');
+      if (w < 0) return t > 0 ? hex2rgb('#E3DCCF') : hex2rgb('#E9E3D8');
+      return mix(PAPER, this.rgb[w], 0.24 + 0.76 * Math.sqrt(Math.min(1, t / ref)));
+    };
+    this.vis.fill(0);
+    const doomedList = [], ridge = [];
+    for (let i = 0; i < N; i++) {
+      const vf = m.voidFrom[i];
+      if (vf <= kp && !(kp === 0 && vf === 0)) continue;
+      const dying = vf === k && k > kp ? sstep(0.1, 0.9, f) : 0;
+      if (dying >= 1) continue;
+      const X = ox + this.fx[i] * sc, Y = oy + m.py[i] * sc; if (!inView(X, Y)) continue;
+      const w0 = own[oA + i], w1 = own[oB + i], t0 = tr[oA + i], t1 = tr[oB + i];
+      let col;
+      if (w0 !== w1) col = f < 0.5 ? mix(colOf(w0, t0, i), MID, sstep(0.15, 0.5, f)) : mix(MID, colOf(w1, t1, i), sstep(0.5, 0.85, f));
+      else col = colOf(w0, lerp(t0, t1, f), i);
+      const doomed = warn > 0.01 && vf === nc.turn;
+      if (doomed) { col = mix(col, RR, 0.1 * warn); doomedList.push(i); }
+      x.globalAlpha = 1 - dying;
+      // mountains are drawn full size so neighbouring ones merge into one ridge; other cells keep a paper gap
+      x.beginPath(); hexAt(X, Y, sc * (m.mountain[i] ? 1.02 : 0.955) * (1 - 0.25 * dying)); x.fillStyle = css(col); x.fill();
+      if (m.mountain[i] && !dying) ridge.push(i);
+      if (m.energy[i]) {
+        const r = sc * 0.26, ow = f < 0.5 ? w0 : w1;
+        x.strokeStyle = ow >= 0 ? css(PAPER) : INK; x.lineWidth = Math.max(1, sc * 0.09);
+        x.beginPath(); x.moveTo(X, Y - r); x.lineTo(X + r, Y); x.lineTo(X, Y + r); x.lineTo(X - r, Y); x.closePath(); x.stroke();
+      }
+      x.globalAlpha = 1;
+      if (!dying) { this.topX[i] = X; this.topY[i] = Y; this.hgt[i] = 0; this.vis[i] = 1; }
+    }
+    this.lastSc = sc;
+    // ridges: merged cells with one outline around each connected range, so a range reads as one shape
+    if (ridge.length) {
+      const isM = new Uint8Array(N); for (const i of ridge) isM[i] = 1;
+      const outline = [], lone = [];
+      for (const i of ridge) {
+        let deg = 0;
+        for (let d = 0; d < 6; d++) { const j = m.nbr[i * 6 + d]; if (j >= 0 && isM[j]) deg++; else outline.push(i * 6 + d); }
+        if (!deg) lone.push(i);
+      }
+      x.strokeStyle = 'rgba(95,82,62,0.6)'; x.lineWidth = Math.max(1, sc * 0.08); this.strokeEdges(x, outline, ox, oy, sc);
+      x.strokeStyle = 'rgba(88,75,56,0.6)';
+      x.lineWidth = Math.max(1, sc * 0.08);
+      for (const i of lone) { const X = this.topX[i], Y = this.topY[i], q = sc; x.beginPath(); x.moveTo(X - q * 0.38, Y + q * 0.16); x.lineTo(X, Y - q * 0.24); x.lineTo(X + q * 0.38, Y + q * 0.16); x.stroke(); }
+    }
+    // the live board's edge (thin ink), and the next ring to go (dashed red, ramps in a few turns ahead)
+    const rA = m.radiusAt[kp], rB = m.radiusAt[k];
+    x.lineWidth = Math.max(1, sc * 0.06);
+    if (rA === rB) { x.strokeStyle = 'rgba(37,35,31,0.45)'; this.strokeEdges(x, this.rimEdges(rB), ox, oy, sc); }
+    else { x.strokeStyle = css([37, 35, 31], 0.45 * (1 - f)); this.strokeEdges(x, this.rimEdges(rA), ox, oy, sc); x.strokeStyle = css([37, 35, 31], 0.45 * f); this.strokeEdges(x, this.rimEdges(rB), ox, oy, sc); }
+    x.setLineDash([Math.max(4, sc * 0.36), Math.max(3, sc * 0.24)]);
+    if (warn > 0.01 && nc.ring - 1 >= 0) { x.strokeStyle = css(RR, 0.9 * warn); x.lineWidth = Math.max(1.5, sc * 0.11); this.strokeEdges(x, this.rimEdges(nc.ring - 1), ox, oy, sc); }
+    x.setLineDash([]);
+    if (doomedList.length) {
+      x.beginPath(); for (const i of doomedList) hexAt(this.topX[i] || ox + this.fx[i] * sc, oy + m.py[i] * sc, sc * 0.86);
+      x.strokeStyle = css(RR, 0.55 * warn); x.lineWidth = Math.max(1, sc * 0.06); x.stroke();
+    }
+    // fronts: thin ink on every border, heavy ink on the main one; both cross-fade over the turn
+    const FA = this.fronts(kp), FB = this.fronts(k), thin = new Map(), heavy = new Map();
+    const add = (F, wgt) => { for (const [e, v] of F) { thin.set(e, (thin.get(e) || 0) + wgt); if (v === 2) heavy.set(e, (heavy.get(e) || 0) + wgt); } };
+    add(FA, 1 - f); add(FB, f);
+    const bucket = (mp) => { const b = new Map(); for (const [e, a] of mp) { if (a < 0.03) continue; const q = Math.min(4, Math.round(a * 4)); if (!q) continue; if (!b.has(q)) b.set(q, []); b.get(q).push(e); } return b; };
+    x.lineWidth = Math.max(1, sc * 0.075);
+    for (const [q, list] of bucket(thin)) { x.strokeStyle = css([37, 35, 31], 0.5 * q / 4); this.strokeEdges(x, list, ox, oy, sc); }
+    x.lineWidth = Math.max(2.5, sc * 0.2);
+    for (const [q, list] of bucket(heavy)) { x.strokeStyle = css([37, 35, 31], q / 4); this.strokeEdges(x, list, ox, oy, sc); }
+    if (view.hover >= 0 && this.vis[view.hover]) { x.beginPath(); hexAt(this.topX[view.hover], this.topY[view.hover], sc * 0.92); x.strokeStyle = INK; x.lineWidth = Math.max(2, sc * 0.12); x.stroke(); }
+    // fights of this turn: a thin ink ring that widens and fades
+    const fights = this.fightsAt(k), ft = tau - kp;
+    if (fights.length && k > 0) {
+      const u = clamp((ft - 0.1) / 0.9, 0, 1);
+      if (u > 0 && u < 1) for (const fg of fights) {
+        const i = m.idx(fg.q, fg.r); if (i < 0 || !this.vis[i]) continue;
+        const c = fg.win >= 0 ? mix(this.rgb[fg.win], SHADE, 0.35) : [37, 35, 31];
+        x.beginPath(); x.arc(this.topX[i], this.topY[i], sc * (0.6 + 0.7 * easeOut(u)), 0, Math.PI * 2);
+        x.strokeStyle = css(c, 0.6 * (1 - u) * fg.mag); x.lineWidth = Math.max(1, sc * 0.08); x.stroke();
+      }
+    }
+    if (view.orders) this.drawOrders(x, tau, cam);
+    // the main battle callout: ink circle, leader line, a label in the empty top corner of the map
+    const callFor = (hs) => {
+      if (!hs.ok) return null;
+      const X = ox + hs.cx * sc, Y = oy + hs.cy * sc, right = hs.cx >= 0;
+      return { X, Y, r: Math.max(26, sc * 1.9), right, lx: right ? L.x + L.w - 330 : L.x + 24, ly: L.y + 34, troops: hs.troops };
+    };
+    const cA = callFor(this.hot(kp)), cB = callFor(this.hot(k)), calls = [];
+    if (cA && cB && cA.right === cB.right && Math.hypot(cA.X - cB.X, cA.Y - cB.Y) < 260)
+      calls.push({ X: lerp(cA.X, cB.X, f), Y: lerp(cA.Y, cB.Y, f), r: lerp(cA.r, cB.r, f), right: cB.right, lx: cB.lx, ly: cB.ly, a: 1, troops: cA.troops.map((v, p) => lerp(v, cB.troops[p], f)) });
+    else {
+      if (cA) calls.push(Object.assign(cA, { a: 1 - sstep(0, 0.5, f) }));
+      if (cB) calls.push(Object.assign(cB, { a: sstep(0.5, 1, f) }));
+    }
+    const placed = [];
+    for (const c of calls) placed.push([c.X, c.Y, c.r * 2.2, c.r * 2.2]);
+    // numbers on the biggest stacks
+    if (view.numbers !== false) {
+      const cand = new Map();
+      const top = (kk, wgt) => { const o = kk * N, arr = []; for (let i = 0; i < N; i++) if (m.voidFrom[i] > kk && own[o + i] >= 0) arr.push(i); arr.sort((a, b) => tr[o + b] - tr[o + a]); for (const i of arr.slice(0, 10)) cand.set(i, (cand.get(i) || 0) + wgt); };
+      top(kp, 1 - f); top(k, f);
+      const list = [...cand.entries()].filter(e => e[1] > 0.02).sort((a, b) => (tr[oB + b[0]] + tr[oA + b[0]]) - (tr[oB + a[0]] + tr[oA + a[0]]));
+      let n = 0; const maxN = m.P <= 2 ? 6 : 8;
+      x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = F(700, 12);
+      for (const [i, a] of list) {
+        if (n >= maxN || !this.vis[i]) continue;
+        const X = this.topX[i], Y = this.topY[i] - sc * 0.95;
+        if (placed.some(([px, py, pw, ph]) => Math.abs(px - X) < pw / 2 + 26 && Math.abs(py - Y) < (ph || 20) / 2 + 12)) continue;
+        placed.push([X, Y, 52, 20]); n++;
+        const t = fmt(lerp(tr[oA + i], tr[oB + i], f)), w = x.measureText(t).width + 12;
+        x.globalAlpha = Math.min(1, a);
+        x.fillStyle = CARD; rrect(x, X - w / 2, Y - 9, w, 18, 9); x.fill(); x.strokeStyle = 'rgba(37,35,31,0.7)'; x.lineWidth = 1; x.stroke();
+        x.fillStyle = INK; x.fillText(t, X, Y + 1);
+      }
+      x.globalAlpha = 1;
+    }
+    for (const c of calls) {
+      if (c.a < 0.01) continue;
+      x.globalAlpha = c.a;
+      x.strokeStyle = INK; x.lineWidth = 1.4;
+      x.beginPath(); x.arc(c.X, c.Y, c.r, 0, Math.PI * 2); x.stroke();
+      const parts = c.troops.map((v, q) => [v, q]).filter(e => e[0] > 0.5).sort((a, b) => b[0] - a[0]).slice(0, 3);
+      x.font = F(400, 15);
+      const segs = parts.map(([v, q]) => [short(m.names[q], 12) + ' ' + fmt(v) + ' 兵', q]);
+      const sep = ' ／ ', sw = x.measureText(sep).width;
+      let lw = 0; segs.forEach(([t], j) => lw += x.measureText(t).width + (j ? sw : 0));
+      x.font = F(700, 19); lw = Math.max(lw, x.measureText('A · 主战场').width, 180);
+      const lx = c.right ? Math.min(c.lx, L.x + L.w - lw - 16) : c.lx, ly = c.ly;
+      // leader: from the circle towards the label's underline
+      const ux = c.right ? lx - 8 : lx + lw + 8, uy = ly + 10;
+      const dx = ux - c.X, dy = uy - c.Y, dl = Math.hypot(dx, dy) || 1;
+      x.fillStyle = 'rgba(240,235,225,0.93)'; x.fillRect(lx - 8, ly - 26, lw + 16, 82);
+      x.beginPath(); x.moveTo(c.X + dx / dl * c.r, c.Y + dy / dl * c.r); x.lineTo(ux, uy); x.lineTo(c.right ? lx + lw + 4 : lx - 4, uy); x.stroke();
+      x.textAlign = 'left'; x.textBaseline = 'alphabetic';
+      x.fillStyle = INK; x.font = F(700, 19); x.fillText('A · 主战场', lx, ly);
+      x.font = F(400, 15); let X = lx;
+      segs.forEach(([t, q], j) => {
+        if (j) { x.fillStyle = SOFT; x.fillText(sep, X, ly + 34); X += sw; }
+        x.fillStyle = css(mix(this.rgb[q], SHADE, 0.15)); x.fillText(t, X, ly + 34); X += x.measureText(t).width;
+      });
+      x.fillStyle = SOFT; x.font = F(400, 13); x.fillText('前线附近 2 格内的兵力', lx, ly + 54);
+    }
+    x.globalAlpha = 1; x.textBaseline = 'alphabetic';
+    x.restore();
+  }
+
+  fightsAt(k) {
+    const t = this.m.raw.turns[k - 1]; if (!t || !Array.isArray(t.fights)) return [];
+    const out = [];
+    for (const fg of t.fights) {
+      if (!Array.isArray(fg) || fg.length < 3) continue;
+      let tot = 0; for (let j = 2; j < fg.length; j++) tot += (fg[j] && fg[j][1]) || 0;
+      if (tot < 12) continue;
+      out.push({ q: fg[0], r: fg[1], tot, win: fg[2] ? fg[2][0] : -1 });
+    }
+    out.sort((a, b) => b.tot - a.tot);
+    const top = out.slice(0, 6), mx = top.length ? top[0].tot : 1;
+    for (const o of top) o.mag = 0.35 + 0.65 * Math.sqrt(o.tot / mx);
+    return top;
+  }
+
+  drawOrders(x, tau, cam) {
+    const m = this.m, k = Math.ceil(tau - 1e-9);
+    if (k < 1 || k > m.T) return;
+    const t = m.raw.turns[k - 1]; if (!t || !Array.isArray(t.orders)) return;
+    const f = tau - (k - 1), e = easeOut(clamp(f / 0.7, 0, 1)), a = 1 - sstep(0.65, 0.98, f);
+    if (a <= 0) return;
+    const sc = cam.sc;
+    x.lineCap = 'round';
+    for (let p = 0; p < t.orders.length && p < m.P; p++) {
+      const os = t.orders[p]; if (!Array.isArray(os)) continue;
+      const c = mix(this.rgb[p], SHADE, 0.45);
+      for (const od of os) {
+        const n = od[4] || 0; if (n < 8) continue;
+        const i = m.idx(od[0], od[1]), j = m.idx(od[2], od[3]); if (i < 0 || j < 0 || !this.vis[i]) continue;
+        const fx0 = this.topX[i], fy0 = this.topY[i], tx = this.vis[j] ? this.topX[j] : fx0, ty = this.vis[j] ? this.topY[j] : fy0;
+        const ex = lerp(fx0, tx, e), ey = lerp(fy0, ty, e);
+        x.beginPath(); x.moveTo(fx0, fy0); x.lineTo(ex, ey);
+        x.strokeStyle = css(c, 0.7 * a); x.lineWidth = Math.max(1, sc * (0.04 + 0.025 * Math.log2(1 + n))); x.stroke();
+      }
+    }
+  }
+
+  /* ---------- HUD ---------- */
+  ranks(k) { const P = this.m.P, s = []; for (let p = 0; p < P; p++) s.push([this.score[k * P + p], p]); s.sort((a, b) => b[0] - a[0]); const r = []; s.forEach(([, p], i) => r[p] = i + 1); return r; }
+  alive(p, k) { const e = this.m.eliminatedAt[p]; return e == null || e > k; }
+
+  drawHUD(x, tau, view) {
+    const m = this.m, P = m.P, { k, kp, f } = this.frac(tau), ks = this.stateIndex(tau);
+    const sc = []; for (let p = 0; p < P; p++) sc.push(this.stat(this.score, k, kp, f, p));
+    this.drawScoreboard(x, sc, ks);
+    this.drawAdvBar(x, sc, tau);
+    const rk = this.ranks(ks);
+    if (P <= 2) {
+      this.drawPlayerCard(x, 0, 50, 200, 330, 400, tau, rk[0]);
+      if (P > 1) this.drawPlayerCard(x, 1, W - 380, 200, 330, 400, tau, rk[1]);
+      this.drawNote(x, tau, 50, 624, 330, 236);
+      this.drawStorm(x, tau, W - 380, 624, 330, 236);
+    } else {
+      const slots = [[50, 200], [50, 540], [W - 380, 200], [W - 380, 540]];
+      for (let p = 0; p < Math.min(P, 4); p++) this.drawPlayerCard(x, p, slots[p][0], slots[p][1], 330, 320, tau, rk[p]);
+    }
+    this.drawChart(x, tau, view);
+  }
+
+  drawScoreboard(x, sc, ks) {
+    const m = this.m, P = m.P, X0 = 400, Y0 = 22, w = 1120, h = 96;
+    card(x, X0, Y0, w, h);
+    x.textAlign = 'center'; x.fillStyle = SOFT; x.font = F(600, 13); x.fillText('回合', X0 + w / 2, Y0 + 30);
+    x.fillStyle = INK; x.font = F(800, 34); x.fillText(String(m.turnNo[ks] || 0), X0 + w / 2, Y0 + 68);
+    x.font = F(400, 13); x.fillStyle = SOFT; x.fillText('/ ' + (m.maxTurns || m.turnNo[m.T] || m.T), X0 + w / 2, Y0 + 86);
+    if (P <= 2) {
+      for (let p = 0; p < P; p++) {
+        const Lf = p === 0, bw = 180, bx = Lf ? X0 + w / 2 - 70 - bw : X0 + w / 2 + 70;
+        x.fillStyle = this.hex[p]; rrect(x, bx, Y0 + 12, bw, h - 24, 10); x.fill();
+        x.fillStyle = CARD; x.font = F(800, 42); x.textAlign = 'center'; x.fillText(fmt(sc[p]), bx + bw / 2, Y0 + 64);
+        x.textAlign = Lf ? 'right' : 'left'; x.fillStyle = INK; x.font = F(700, 26);
+        const nx = Lf ? bx - 24 : bx + bw + 24; x.fillText(short(m.names[p], 18), nx, Y0 + 52);
+        x.font = F(400, 14); x.fillStyle = SOFT; x.fillText('得分', nx, Y0 + 74);
+      }
+    } else {
+      const slot = (w / 2 - 70) / 2;
+      for (let p = 0; p < Math.min(P, 4); p++) {
+        const Lf = p < 2, j = p % 2, bx = Lf ? X0 + 16 + j * slot : X0 + w / 2 + 70 + j * slot;
+        const out = !this.alive(p, ks);
+        x.globalAlpha = out ? 0.45 : 1;
+        x.fillStyle = this.hex[p]; rrect(x, bx, Y0 + 14, 8, h - 28, 4); x.fill();
+        x.textAlign = 'left'; x.fillStyle = INK; x.font = F(700, 18); x.fillText(short(m.names[p], 14), bx + 20, Y0 + 40);
+        x.font = F(800, 30); x.fillText(out ? '出局' : fmt(sc[p]), bx + 20, Y0 + 76);
+        x.globalAlpha = 1;
+      }
+    }
+  }
+
+  drawAdvBar(x, sc, tau) {
+    const m = this.m, P = m.P, X0 = 560, Y0 = 150, w = 800, a = this.advOf(sc);
+    x.textAlign = 'left'; x.font = F(600, 13); x.fillStyle = SOFT;
+    x.fillText(P === 2 ? '优势（按得分估算）' : '得分占比', X0, Y0 - 8);
+    let cx = X0;
+    for (let p = 0; p < P; p++) { const ww = w * a[p]; if (ww > 2) { x.fillStyle = this.hex[p]; x.fillRect(cx, Y0, ww - 2, 10); } cx += ww; }
+    x.fillStyle = INK; x.fillRect(X0 + w / 2 - 1, Y0 - 4, 2, 18);
+    x.font = F(700, 15); x.fillStyle = INK;
+    if (P === 2) { x.textAlign = 'right'; x.fillText(Math.round(a[0] * 100) + '%', X0 - 12, Y0 + 10); x.textAlign = 'left'; x.fillText(Math.round(a[1] * 100) + '%', X0 + w + 12, Y0 + 10); }
+    else {
+      const R = this.m.radiusAt[this.stateIndex(tau)], nc = m.collapses.find(c => c.turn > tau + 1e-6);
+      x.textAlign = 'right'; x.font = F(600, 13); x.fillStyle = nc && nc.turn - tau <= 3 ? RED : SOFT;
+      x.fillText('安全半径 ' + R + (nc ? ' · ' + Math.ceil(nc.turn - tau) + ' 回合后塌陷' : ''), X0 + w, Y0 - 8);
+    }
+  }
+
+  drawPlayerCard(x, p, X0, Y0, w, h, tau, rank) {
+    const m = this.m, P = m.P, { k, kp, f } = this.frac(tau), ks = this.stateIndex(tau);
+    const out = !this.alive(p, ks);
+    card(x, X0, Y0, w, h);
+    x.fillStyle = this.hex[p]; x.beginPath(); x.arc(X0 + 40, Y0 + 44, 18, 0, Math.PI * 2); x.fill();
+    x.textAlign = 'left'; x.fillStyle = INK; x.font = F(700, 24); x.fillText(short(m.names[p], 16), X0 + 72, Y0 + 44);
+    x.font = F(400, 14); x.fillStyle = SOFT; x.fillText('座位 ' + (p + 1) + (out ? '' : ' · 第 ' + rank + ' 名'), X0 + 72, Y0 + 66);
+    const hA = this.hot(kp).troops[p] || 0, hB = this.hot(k).troops[p] || 0;
+    const rows = [['领土', fmt(this.stat(m.statCells, k, kp, f, p)) + ' 格'], ['兵力', fmt(this.stat(m.statTroops, k, kp, f, p))],
+      ['能源格', this.energyOf[ks * P + p] + ' / ' + this.totalEnergy[ks]], ['主战场兵力', fmt(lerp(hA, hB, f))]];
+    const bank = m.bank[ks * P + p];
+    if (bank != null && bank >= 0) rows.push(['备用时间', (bank / 1000).toFixed(1) + ' 秒']);
+    else rows.push(['最大兵团', fmt(this.bigOf[ks * P + p])]);
+    const rh = Math.min(44, (h - 100) / rows.length);
+    rows.forEach(([a, b], r) => {
+      const y = Y0 + 104 + r * rh;
+      x.fillStyle = RULE; x.fillRect(X0 + 24, y - rh + 14, w - 48, 1);
+      x.font = F(400, 16); x.fillStyle = SOFT; x.textAlign = 'left'; x.fillText(a, X0 + 24, y);
+      x.font = F(600, 20); x.fillStyle = INK; x.textAlign = 'right'; x.fillText(b, X0 + w - 24, y);
+    });
+    const sy = Y0 + 104 + rows.length * rh, sh = Y0 + h - 24 - sy;
+    if (sh > 50) {
+      x.textAlign = 'left'; x.font = F(400, 13); x.fillStyle = SOFT; x.fillText('得分走势', X0 + 24, sy + 4);
+      let mx = 1; for (let kk = 0; kk <= m.T; kk++) for (let q = 0; q < P; q++) mx = Math.max(mx, this.score[kk * P + q]);
+      const gx = X0 + 24, gw = w - 48, gy = sy + 16, gh = sh - 16, T = Math.max(1, m.T);
+      const pts = []; for (let kk = 0; kk <= Math.floor(tau); kk++) pts.push([gx + gw * kk / T, gy + gh * (1 - this.score[kk * P + p] / mx)]);
+      if (tau > Math.floor(tau)) pts.push([gx + gw * tau / T, gy + gh * (1 - this.stat(this.score, k, kp, f, p) / mx)]);
+      x.fillStyle = RULE; x.fillRect(gx, gy + gh, gw, 1);
+      if (pts.length > 1) {
+        x.beginPath(); x.moveTo(pts[0][0], gy + gh); for (const q of pts) x.lineTo(q[0], q[1]); x.lineTo(pts[pts.length - 1][0], gy + gh); x.closePath();
+        x.fillStyle = css(this.rgb[p], 0.18); x.fill();
+        x.beginPath(); pts.forEach((q, i) => i ? x.lineTo(q[0], q[1]) : x.moveTo(q[0], q[1])); x.strokeStyle = this.hex[p]; x.lineWidth = 2; x.stroke();
+      }
+    }
+    if (out) {
+      x.fillStyle = 'rgba(244,240,232,0.86)'; rrect(x, X0, Y0, w, h, 14); x.fill();
+      x.save(); x.translate(X0 + w / 2, Y0 + h / 2 + 10); x.rotate(-0.08);
+      x.strokeStyle = RED; x.lineWidth = 3; rrect(x, -110, -30, 220, 60, 8); x.stroke();
+      x.fillStyle = RED; x.textAlign = 'center'; x.font = F(800, 26); x.fillText('出局', 0, -2);
+      x.font = F(500, 14); x.fillText('第 ' + m.turnNo[m.eliminatedAt[p]] + ' 回合', 0, 20);
+      x.restore();
+    }
+  }
+
+  drawStorm(x, tau, X0, Y0, w, h) {
+    const m = this.m, ks = this.stateIndex(tau), R = m.radiusAt[ks];
+    card(x, X0, Y0, w, h);
+    x.textAlign = 'left'; x.font = F(700, 16); x.fillStyle = INK; x.fillText('塌陷', X0 + 22, Y0 + 38);
+    x.font = F(800, 56); x.fillText(String(R), X0 + 22, Y0 + 112);
+    x.font = F(400, 14); x.fillStyle = SOFT; x.fillText('当前安全半径', X0 + 22, Y0 + 138);
+    const nc = m.collapses.find(c => c.turn > tau + 1e-6);
+    if (nc) {
+      const n = Math.ceil(nc.turn - tau);
+      x.font = F(700, 22); x.fillStyle = n <= 3 ? RED : INK; x.fillText(n + ' 回合后 → ' + (nc.ring - 1), X0 + 130, Y0 + 104);
+    } else { x.font = F(600, 18); x.fillStyle = SOFT; x.fillText('不再塌陷', X0 + 130, Y0 + 104); }
+    const total = Math.max(1, m.R - m.minRadius), done = m.R - R, bw = (w - 44 - (total - 1) * 4) / total;
+    for (let r = 0; r < total; r++) { x.fillStyle = r < done ? RED : RULE; x.fillRect(X0 + 22 + r * (bw + 4), Y0 + 176, bw, 10); }
+    x.font = F(400, 13); x.fillStyle = SOFT; x.fillText('已塌陷 ' + done + ' 圈 · 最小半径 ' + m.minRadius, X0 + 22, Y0 + 212);
+  }
+
+  /* ---------- commentary ---------- */
+  noteAt(k) {
+    if (this.noteCache.has(k)) return this.noteCache.get(k);
+    const m = this.m, P = m.P, nm = p => short(m.names[p], 14);
+    let note = null;
+    const ev = m.events.filter(e => e.turn <= k && e.turn > k - 7 && e.turn > 0);
+    const e = ev[ev.length - 1];
+    if (e) {
+      const t = m.turnNo[e.turn];
+      if (e.kind === 'collapse') {
+        const lost = new Array(P).fill(0), o = (e.turn - 1) * m.N;
+        for (let i = 0; i < m.N; i++) if (m.voidFrom[i] === e.turn && m.owner[o + i] >= 0) lost[m.owner[o + i]]++;
+        const ord = lost.map((v, p) => [v, p]).filter(a => a[0] > 0).sort((a, b) => b[0] - a[0]);
+        let txt = '外圈塌陷，安全区缩到半径 ' + e.radius + '。';
+        if (ord.length) txt += ord.slice(0, 2).map(([v, p], j) => (j ? '，' : '') + nm(p) + ' 被吞掉 ' + v + ' 格').join('') + '。';
+        else txt += '这一圈上没有人的地盘。';
+        note = { k0: e.turn, head: '外圈塌陷', text: txt };
+      } else if (e.kind === 'lead') {
+        const s = []; for (let p = 0; p < P; p++) s.push([this.score[e.turn * P + p], p]); s.sort((a, b) => b[0] - a[0]);
+        note = { k0: e.turn, head: '领先易主', text: nm(e.p) + ' 反超领先，得分 ' + fmt(s[0][0]) + ' 比 ' + fmt(s[1][0]) + '。' };
+      } else if (e.kind === 'elim') {
+        note = { k0: e.turn, head: '出局', text: nm(e.p) + ' 在第 ' + t + ' 回合失去了最后一块地盘，出局。' };
+      } else if (e.kind === 'timeout' || e.kind === 'malformed' || e.kind === 'crashed') {
+        const what = { timeout: '第一次超时', malformed: '第一次输出了无效指令', crashed: '程序崩溃' }[e.kind];
+        note = { k0: e.turn, head: '选手状态', text: nm(e.p) + ' 在第 ' + t + ' 回合' + what + '。' };
+      }
+    }
+    if (!note) {
+      const b = Math.max(1, k - (k % 6));
+      const hs = this.hot(Math.min(b, m.T));
+      let txt;
+      if (b <= 2 || !hs.ok) {
+        const s = []; for (let p = 0; p < P; p++) s.push(nm(p) + ' ' + m.statCells[b * P + p] + ' 格');
+        txt = '双方还没正面接触，先抢地盘：' + s.join('，') + '。';
+      } else {
+        const ht = hs.troops.map((v, p) => [v, p]).sort((a, c) => c[0] - a[0]);
+        txt = nm(ht[0][1]) + ' 在主战场压上了 ' + fmt(ht[0][0]) + ' 兵，' + nm(ht[1][1]) + ' 有 ' + fmt(ht[1][0]) + '。';
+        if (ht[0][0] > 1.6 * ht[1][0]) txt = txt.slice(0, -1) + '，局部优势明显。';
+        else if (ht[0][0] < 1.15 * ht[1][0]) txt = txt.slice(0, -1) + '，两边僵持。';
+      }
+      const nc = m.collapses.find(c => c.turn > b);
+      if (nc && nc.turn - b <= 8) txt += '再过 ' + (nc.turn - b) + ' 回合外圈塌陷，安全区缩到半径 ' + (nc.ring - 1) + '。';
+      note = { k0: b, head: '战况', text: txt };
+    }
+    if (this.noteCache.size > 400) this.noteCache.clear();
+    this.noteCache.set(k, note); return note;
+  }
+
+  drawNote(x, tau, X0, Y0, w, h) {
+    const m = this.m, ks = this.stateIndex(tau), n = this.noteAt(ks);
+    card(x, X0, Y0, w, h);
+    x.fillStyle = INK; rrect(x, X0 + 22, Y0 + 20, 54, 24, 12); x.fill();
+    x.fillStyle = CARD; x.font = F(700, 13); x.textAlign = 'center'; x.fillText('解说', X0 + 49, Y0 + 37);
+    x.textAlign = 'left'; x.font = F(400, 13); x.fillStyle = SOFT; x.fillText(n.head + ' · 第 ' + m.turnNo[n.k0] + ' 回合', X0 + 88, Y0 + 37);
+    x.globalAlpha = sstep(n.k0 - 0.5, n.k0 + 0.2, tau);
+    x.font = F(400, 18); x.fillStyle = INK; wrap(x, n.text, X0 + 22, Y0 + 80, w - 44, 30, 5);
+    x.globalAlpha = 1;
+  }
+
+  /* ---------- curve ---------- */
+  buildMarks() {
+    const m = this.m, out = [];
+    for (const e of m.events) {
+      if (e.kind === 'lead') out.push({ k: e.turn, p: e.p, label: short(m.names[e.p], 10) + ' 反超' });
+      else if (e.kind === 'elim') out.push({ k: e.turn, p: e.p, label: short(m.names[e.p], 10) + ' 出局' });
+    }
+    if (m.end && m.end.kind === 'ko' && m.end.winner != null) out.push({ k: m.T, p: m.end.winner, label: 'K.O.' });
+    return out;
+  }
+  chartGeom() { const C = this.layout.chart; return { C, gx: C.x + 200, gw: C.w - 230, gy: C.y + 20, gh: C.h - 50 }; }
+  /** screen point -> turn index on the curve (snapping to a marked moment), or null */
+  chartHit(x, y) {
+    const { C, gx, gw } = this.chartGeom(), T = this.m.T;
+    if (x < C.x || x > C.x + C.w || y < C.y || y > C.y + C.h || x < gx - 12 || x > gx + gw + 12) return null;
+    let k = clamp(Math.round((x - gx) / gw * T), 0, T);
+    for (const mk of this.marks) if (Math.abs(gx + gw * mk.k / T - x) < 9) { k = mk.k; break; }
+    for (const c of this.m.collapses) if (Math.abs(gx + gw * c.turn / T - x) < 6) { k = c.turn; break; }
+    return k;
+  }
+  inChart(x, y) { const C = this.layout.chart; return x >= C.x && x <= C.x + C.w && y >= C.y && y <= C.y + C.h; }
+
+  drawChart(x, tau, view) {
+    const m = this.m, P = m.P, T = Math.max(1, m.T), { C, gx, gw, gy, gh } = this.chartGeom();
+    card(x, C.x, C.y, C.w, C.h);
+    x.textAlign = 'left'; x.font = F(700, 16); x.fillStyle = INK; x.fillText(P === 2 ? '胜率曲线' : '得分占比曲线', C.x + 22, C.y + 32);
+    x.font = F(400, 13); x.fillStyle = SOFT; x.fillText(P === 2 ? '按得分估算' : '每人得分 / 全场得分', C.x + 22, C.y + 52);
+    if (!view.recording && !view.reveal) x.fillText('点击曲线跳到该回合', C.x + 22, C.y + 72);
+    const reveal = !!view.reveal;
+    // vertical scale: zoom in on close games, labelled with the real values
+    let span;
+    if (P === 2) { span = 0.12; for (let kk = 0; kk <= m.T; kk++) span = Math.max(span, Math.abs(this.adv[kk * P] - 0.5)); span = Math.min(0.5, span * 1.12); }
+    else span = 1;
+    const yOf = v => P === 2 ? gy + gh * (0.5 - (v - 0.5) / span / 2) : gy + gh * (1 - v / span);
+    const stackMid = (kk, p) => { let b = 0; for (let q = 0; q < p; q++) b += this.adv[kk * P + q]; return gy + gh * (1 - b - this.adv[kk * P + p] / 2); };
+    x.strokeStyle = RULE; x.lineWidth = 1;
+    const midY = P === 2 ? yOf(0.5) : gy + gh;
+    x.beginPath(); x.moveTo(gx, Math.round(midY) + 0.5); x.lineTo(gx + gw, Math.round(midY) + 0.5); x.stroke();
+    x.font = F(400, 11); x.fillStyle = SOFT; x.textAlign = 'right';
+    if (P === 2) { x.fillText('50%', gx - 8, midY + 4); x.fillText(Math.round((0.5 + span) * 100) + '%', gx - 8, gy + 8); }
+    else { x.fillText('100%', gx - 8, gy + 8); x.fillText('0', gx - 8, gy + gh + 4); }
+    for (const c of m.collapses) {
+      const X = gx + gw * c.turn / T; x.fillStyle = 'rgba(37,35,31,0.08)'; x.fillRect(X, gy, 1, gh);
+      x.fillStyle = c.turn <= tau + 1e-6 ? RED : 'rgba(168,71,58,0.35)';
+      x.beginPath(); x.moveTo(X - 5, gy + gh + 9); x.lineTo(X + 5, gy + gh + 9); x.lineTo(X, gy + gh + 1); x.closePath(); x.fill();
+    }
+    const { k, kp, f } = this.frac(tau);
+    const series = (p, upto) => {
+      const pts = [];
+      const kmax = Math.min(m.T, Math.floor(upto + 1e-9));
+      for (let kk = 0; kk <= kmax; kk++) pts.push([gx + gw * kk / T, yOf(this.adv[kk * P + p])]);
+      if (upto < m.T && upto > kmax) pts.push([gx + gw * upto / T, yOf(this.stat(this.adv, k, kp, f, p))]);
+      return pts;
+    };
+    const drawSeries = (upto, alpha) => {
+      x.globalAlpha = alpha;
+      if (P === 2) {
+        const pts = series(0, upto); if (pts.length < 2) { x.globalAlpha = 1; return; }
+        for (const [p, above] of [[0, true], [1, false]]) {
+          x.save(); x.beginPath(); x.rect(gx, above ? gy - 4 : midY, gw + 2, above ? midY - gy + 4 : gy + gh - midY + 4); x.clip();
+          x.beginPath(); x.moveTo(pts[0][0], midY); for (const q of pts) x.lineTo(q[0], q[1]); x.lineTo(pts[pts.length - 1][0], midY); x.closePath();
+          x.fillStyle = css(this.rgb[p], 0.32); x.fill(); x.restore();
+        }
+        x.beginPath(); pts.forEach((q, i) => i ? x.lineTo(q[0], q[1]) : x.moveTo(q[0], q[1])); x.strokeStyle = INK; x.lineWidth = 2; x.stroke();
+      } else {
+        // 100 % stacked shares: each band is one player's part of the total score
+        const kmax = Math.min(m.T, Math.floor(upto + 1e-9)), ks = [];
+        for (let kk = 0; kk <= kmax; kk++) ks.push([kk, kk]);
+        if (upto < m.T && upto > kmax) ks.push([upto, -1]);
+        const val = (kk, p) => kk >= 0 ? this.adv[kk * P + p] : this.stat(this.adv, k, kp, f, p);
+        const base = ks.map(() => 0);
+        for (let p = 0; p < P; p++) {
+          x.beginPath();
+          ks.forEach(([t, kk], j) => { const X = gx + gw * t / T, Y = gy + gh * (1 - base[j]); j ? x.lineTo(X, Y) : x.moveTo(X, Y); });
+          for (let j = ks.length - 1; j >= 0; j--) { const [t, kk] = ks[j]; x.lineTo(gx + gw * t / T, gy + gh * (1 - base[j] - val(kk, p))); }
+          x.closePath(); x.fillStyle = css(this.rgb[p], 0.75); x.fill();
+          ks.forEach(([, kk], j) => { base[j] += val(kk, p); });
+        }
+      }
+      x.globalAlpha = 1;
+    };
+    if (!reveal) drawSeries(m.T, 0.22);
+    drawSeries(tau, 1);
+    if (P === 2) {
+      x.font = F(600, 12); x.textAlign = 'left';
+      x.fillStyle = this.hex[0]; x.fillText(short(m.names[0], 14) + ' 优势', gx + 6, gy + 12);
+      x.fillStyle = this.hex[1]; x.fillText(short(m.names[1], 14) + ' 优势', gx + 6, gy + gh - 6);
+    }
+    // marked moments
+    let lastLabel = -1e9;
+    for (const mk of this.marks) {
+      const past = mk.k <= tau + 1e-6;
+      if (!past && reveal) continue;
+      const X = gx + gw * mk.k / T, Y = P === 2 ? yOf(this.adv[mk.k * P]) : stackMid(Math.max(0, mk.k - (this.adv[mk.k * P + mk.p] > 0.01 ? 0 : 1)), mk.p);
+      x.globalAlpha = past ? 1 : 0.35;
+      x.fillStyle = CARD; x.beginPath(); x.arc(X, Y, 6, 0, Math.PI * 2); x.fill(); x.strokeStyle = INK; x.lineWidth = 2; x.stroke();
+      if (X - lastLabel > 90) {
+        x.font = F(600, 12); x.fillStyle = INK; x.textAlign = X > gx + gw - 40 ? 'right' : 'center';
+        x.fillText(mk.label, X, Y + (Y < gy + 22 ? 22 : -12)); lastLabel = X;
+      }
+      x.globalAlpha = 1;
+    }
+    // playhead
+    const nx = gx + gw * tau / T; x.fillStyle = INK; x.fillRect(nx - 1, gy - 6, 2, gh + 12);
+    x.beginPath(); x.moveTo(nx - 6, gy - 12); x.lineTo(nx + 6, gy - 12); x.lineTo(nx, gy - 4); x.closePath(); x.fill();
+    if (view.chartHover != null && !view.recording) {
+      const hx = gx + gw * view.chartHover / T;
+      x.save(); x.setLineDash([4, 4]); x.strokeStyle = SOFT; x.lineWidth = 1; x.beginPath(); x.moveTo(hx + 0.5, gy - 4); x.lineTo(hx + 0.5, gy + gh + 4); x.stroke(); x.restore();
+      const t = '第 ' + m.turnNo[view.chartHover] + ' 回合'; x.font = F(600, 12); const tw = x.measureText(t).width + 14;
+      const bx = clamp(hx - tw / 2, gx, gx + gw - tw);
+      x.fillStyle = INK; rrect(x, bx, gy + gh + 10, tw, 20, 10); x.fill(); x.fillStyle = CARD; x.textAlign = 'center'; x.fillText(t, bx + tw / 2, gy + gh + 24);
+    }
+    x.font = F(400, 12); x.fillStyle = SOFT; x.textAlign = 'left'; x.fillText('第 0 回合', gx, gy + gh + 24);
+    x.textAlign = 'right'; x.fillText('第 ' + m.turnNo[m.T] + ' 回合', gx + gw, gy + gh + 24);
+    x.fillStyle = RED; x.fillText('▲ 外圈塌陷', gx + gw - 110, gy + gh + 24);
+  }
+
+  /* ---------- intro & victory ---------- */
+  drawIntro(x, alpha, t) {
+    const m = this.m, P = m.P, cx = W / 2, cy = H / 2;
+    x.save(); x.globalAlpha = alpha;
+    x.fillStyle = css(PAPER); x.fillRect(0, 0, W, H);
+    x.strokeStyle = 'rgba(120,105,80,0.06)'; x.lineWidth = 1;
+    for (let g = 0; g <= W; g += 48) { x.beginPath(); x.moveTo(g + 0.5, 0); x.lineTo(g + 0.5, H); x.stroke(); }
+    for (let g = 0; g <= H; g += 48) { x.beginPath(); x.moveTo(0, g + 0.5); x.lineTo(W, g + 0.5); x.stroke(); }
+    const rise = (1 - easeOut(clamp(t / 1.0, 0, 1))) * 18;
+    x.textAlign = 'center'; x.fillStyle = SOFT; x.font = F(600, 18);
+    x.fillText('NEON HIVE  ·  霓虹蜂巢', cx, cy - 210 + rise);
+    x.fillStyle = INK; x.font = F(400, 24);
+    x.fillText((m.mode === 'duel' ? '1 对 1 对决' : P + ' 人混战') + (m.seed != null ? '  ·  地图 #' + m.seed : ''), cx, cy - 168 + rise);
+    x.fillStyle = RULE; x.fillRect(cx - 160, cy - 138 + rise, 320, 1);
+    if (P === 2) {
+      const a2 = sstep(0.3, 0.9, t);
+      x.globalAlpha = alpha * a2;
+      for (const p of [0, 1]) {
+        const L = p === 0, X = cx + (L ? -90 : 90);
+        x.font = F(800, 76); x.textAlign = L ? 'right' : 'left'; x.fillStyle = this.hex[p];
+        x.fillText(short(m.names[p], 16), X, cy + 28);
+      }
+      x.font = F(300, 34); x.fillStyle = SOFT; x.textAlign = 'center'; x.fillText('vs', cx, cy + 20);
+    } else {
+      for (let p = 0; p < P; p++) {
+        x.globalAlpha = alpha * sstep(0.25 + p * 0.15, 0.75 + p * 0.15, t);
+        const col = p % 2, row = Math.floor(p / 2), X = cx + (col ? 70 : -70), Y = cy + 10 + row * 100;
+        x.font = F(800, 62); x.textAlign = col ? 'left' : 'right'; x.fillStyle = this.hex[p]; x.fillText(short(m.names[p], 16), X, Y);
+      }
+    }
+    x.restore();
+  }
+
+  drawVictory(x, e) {
+    const m = this.m, end = m.end, L = this.layout.map, cx = L.x + L.w / 2, cy = L.y + L.h / 2 + 10;
+    x.save();
+    x.fillStyle = css(PAPER, 0.82 * sstep(0, 0.8, e)); x.fillRect(L.x - 20, L.y - 10, L.w + 40, L.h + 14);
+    const win = end.winner, wc = win != null ? this.hex[win] : INK, ko = end.kind === 'ko';
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    if (ko && e < 2.0) {
+      const s = 1 + 0.22 * Math.pow(1 - clamp(e / 0.35, 0, 1), 3);
+      const a = clamp(e / 0.2, 0, 1) * (1 - sstep(1.45, 1.95, e));
+      x.save(); x.translate(cx, cy); x.rotate(-0.09); x.scale(s, s); x.globalAlpha = a;
+      x.strokeStyle = RED; x.lineWidth = 9; rrect(x, -300, -110, 600, 220, 18); x.stroke();
+      x.lineWidth = 2.5; rrect(x, -282, -92, 564, 184, 12); x.stroke();
+      x.fillStyle = RED; x.font = F(900, 150); x.fillText('K.O.', 0, 6);
+      x.restore();
+    }
+    const t0 = ko ? 1.85 : 0.3, a = sstep(t0, t0 + 0.6, e);
+    if (a > 0) {
+      x.globalAlpha = a;
+      const lift = (1 - easeOut(clamp((e - t0) / 0.8, 0, 1))) * 24;
+      const P = m.P, bw = P <= 2 ? 300 : 210, gap = 16, n = P, rowW = n * bw + (n - 1) * gap, cw = Math.max(760, rowW + 80), ch = 380;
+      const X0 = cx - cw / 2, Y0 = cy - ch / 2 + lift;
+      x.fillStyle = CARD; rrect(x, X0, Y0, cw, ch, 18); x.fill(); x.strokeStyle = RULE; x.lineWidth = 1; x.stroke();
+      x.textAlign = 'center'; x.fillStyle = SOFT; x.font = F(600, 18);
+      x.fillText(end.kind === 'draw' ? '对局结束' : '胜者', cx, Y0 + 44);
+      x.fillStyle = wc; x.font = F(800, 72); x.fillText(win != null ? short(m.names[win], 18) : '平局', cx, Y0 + 108);
+      x.fillStyle = INK; x.font = F(400, 22); x.fillText(end.reason + ' · 第 ' + end.turn + ' 回合', cx, Y0 + 164);
+      if (end.scores) {
+        const ord = [...Array(P).keys()].sort((p, q) => end.ranks ? end.ranks[p] - end.ranks[q] : end.scores[q] - end.scores[p]);
+        const x0 = cx - rowW / 2;
+        ord.forEach((p, i) => {
+          const X = x0 + i * (bw + gap), Y = Y0 + 210;
+          x.fillStyle = css(this.rgb[p], 0.1); rrect(x, X, Y, bw, 130, 12); x.fill();
+          x.fillStyle = this.hex[p]; x.fillRect(X, Y, bw, 4);
+          x.textAlign = 'left'; x.font = F(700, 16); x.fillStyle = SOFT; x.fillText('第 ' + (end.ranks ? end.ranks[p] : i + 1) + ' 名', X + 18, Y + 32);
+          x.font = F(700, 22); x.fillStyle = this.hex[p]; x.fillText(short(m.names[p], 14), X + 18, Y + 64);
+          const ea = m.eliminatedAt[p];
+          x.font = F(800, 26); x.fillStyle = INK;
+          if (ea != null && !(end.scores[p] > 0)) { x.font = F(500, 17); x.fillStyle = SOFT; x.fillText('第 ' + m.turnNo[ea] + ' 回合出局', X + 18, Y + 102); }
+          else x.fillText(fmt(end.scores[p] || 0) + ' 分', X + 18, Y + 102);
+        });
+      }
+    }
+    x.restore();
+  }
+}
+NH.PaperRenderer = PaperRenderer;
+if (typeof module !== 'undefined' && module.exports) module.exports = NH;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+/* Neon Hive replay viewer: browser UI (controls, file loading, record mode, video export). */
+(function () {
+'use strict';
+const NH = window.NH;
+const $ = id => document.getElementById(id);
+const qs = new URLSearchParams(location.search);
+const cv = $('cv'), ctx = cv.getContext('2d');
+const stage = $('stage');
+const STYLE = qs.get('style') === 'neon' ? 'neon' : 'paper';
+document.body.classList.add(STYLE);
+const PALETTE = STYLE === 'paper' ? NH.PAPER_COLORS : NH.DEFAULT_COLORS;
+
+const st = {
+  items: [],          // {name, bytes?, model?, method}
+  cur: -1,
+  model: null, r: null, S: 1,
+  tau: 0, target: null, playing: false, tps: 3, endTime: -1, fade: 0.5,
+  cam: qs.get('cam') === 'storm' || qs.get('cam') === 'fixed' ? qs.get('cam') : (STYLE === 'paper' ? 'storm' : 'fixed'), zoom: 1, panX: 0, panY: 0,
+  numbers: qs.has('numbers') ? qs.get('numbers') === '1' : null, orders: qs.has('orders') ? qs.get('orders') !== '0' : STYLE === 'neon', bloom: qs.get('bloom') !== '0',
+  rec: null,          // {t, tl, done, exporting}
+  hover: -1, chartHover: null, chartDrag: false, dirty: true, lastUI: 0,
+  colors: qs.get('colors') ? qs.get('colors').split(',').map(c => '#' + c.replace('#', '')) : null,
+  tpsFixed: qs.has('tps') ? +qs.get('tps') : null,
+  board: qs.get('board') === '3d' ? '3d' : '2d',
+};
+
+/* ---------------- sound (synthesised in sfx.js, played with Web Audio) ---------------- */
+const snd = { on: qs.get('sound') !== '0', vol: 0.7, ac: null, master: null, dest: null, bufs: new Map(), ev: [], j: 0, prevTau: -1, lastTick: 0 };
+try { const v = localStorage.getItem('nh.vol'); if (v != null) snd.vol = +v; const o = localStorage.getItem('nh.snd'); if (o != null && !qs.has('sound')) snd.on = o === '1'; } catch (e) {}
+function audioInit() {
+  if (snd.ac || !NH.Sfx) return snd.ac;
+  const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
+  try { snd.ac = new AC(); } catch (e) { return null; }
+  snd.master = snd.ac.createGain(); snd.master.gain.value = snd.on ? snd.vol : 0; snd.master.connect(snd.ac.destination);
+  return snd.ac;
+}
+function audioResume() { const ac = audioInit(); if (ac && ac.state === 'suspended') ac.resume().catch(() => {}); }
+function sfxBuffer(type, amt) {
+  const key = type + ':' + (type === 'clash' ? Math.round(amt * 8) : 0);
+  if (!snd.bufs.has(key)) { const a = NH.Sfx.make(type, amt), b = snd.ac.createBuffer(1, a.length, NH.Sfx.SR); b.getChannelData(0).set(a); snd.bufs.set(key, b); }
+  return snd.bufs.get(key);
+}
+function sfxPlay(e) {
+  if (!snd.on || !snd.ac || snd.ac.state !== 'running') return;
+  const now = snd.ac.currentTime;
+  if (e.type === 'tick') { if (now - snd.lastTick < 0.12) return; snd.lastTick = now; }
+  const src = snd.ac.createBufferSource(); src.buffer = sfxBuffer(e.type, e.amt); src.connect(snd.master); src.start();
+}
+function sfxReset(tau) { snd.ev = st.model && NH.Sfx ? NH.Sfx.events(st.model) : []; sfxJump(tau || 0); }
+function sfxJump(tau) { snd.prevTau = tau; snd.j = 0; while (snd.j < snd.ev.length && snd.ev[snd.j].tau <= tau) snd.j++; }
+/** play every sound whose moment lies in (prevTau, tau]; anything else (a seek, a scrub) just moves the cursor */
+function sfxAdvance(tau, playing) {
+  if (!snd.ev.length) return;
+  if (!playing || tau < snd.prevTau || tau - snd.prevTau > 3) { sfxJump(tau); return; }
+  while (snd.j < snd.ev.length && snd.ev[snd.j].tau <= tau) { if (snd.ev[snd.j].tau > snd.prevTau) sfxPlay(snd.ev[snd.j]); snd.j++; }
+  snd.prevTau = tau;
+}
+function setSound(on) {
+  snd.on = on; if (on) audioResume();
+  if (snd.master) snd.master.gain.setTargetAtTime(on ? snd.vol : 0, snd.ac.currentTime, 0.03);
+  try { localStorage.setItem('nh.snd', on ? '1' : '0'); } catch (e) {}
+  $('tSnd').classList.toggle('on', on);
+}
+window.addEventListener('pointerdown', audioResume, true);
+window.addEventListener('keydown', audioResume, true);
+
+/* ---------------- canvas sizing ---------------- */
+function wantedScale() {
+  if (qs.has('scale')) return Math.max(0.5, Math.min(3, +qs.get('scale') || 1));
+  if (st.rec && st.rec.exporting) return 1;
+  const r = cv.getBoundingClientRect();
+  const dev = (r.width || 1920) * (window.devicePixelRatio || 1);
+  return dev > 2300 ? 2 : 1;
+}
+function makeCanvas(w, h) { const c = document.createElement('canvas'); c.width = Math.max(1, w | 0); c.height = Math.max(1, h | 0); return c; }
+function rebuildRenderer() {
+  if (!st.model) return;
+  st.S = wantedScale();
+  cv.width = NH.W * st.S; cv.height = NH.H * st.S;
+  const Cls = STYLE === 'paper' ? NH.PaperRenderer : NH.Renderer;
+  st.r = new Cls(st.model, { makeCanvas, scale: st.S, colors: st.colors, board: st.board });
+  st.dirty = true;
+}
+function fitCanvas() {
+  const bar = document.body.classList.contains('rec') ? 0 : $('bar').offsetHeight;
+  const W = window.innerWidth, H = window.innerHeight - bar;
+  const s = Math.min(W / NH.W, H / NH.H);
+  cv.style.width = Math.floor(NH.W * s) + 'px'; cv.style.height = Math.floor(NH.H * s) + 'px';
+  stage.style.height = H + 'px';
+  st.dirty = true;
+}
+let resizeT = 0;
+window.addEventListener('resize', () => { fitCanvas(); clearTimeout(resizeT); resizeT = setTimeout(() => { if (st.model && wantedScale() !== st.S) rebuildRenderer(); }, 250); });
+
+/* ---------------- messages ---------------- */
+let msgT = 0;
+function toast(text, ms) {
+  const m = $('msg'); m.textContent = text; m.classList.add('on');
+  clearTimeout(msgT); msgT = setTimeout(() => m.classList.remove('on'), ms || 3500);
+}
+function showError(e) { console.error(e); toast('打不开：' + (e && e.message ? e.message : e), 8000); }
+
+/* ---------------- loading ---------------- */
+async function addBytes(name, u8, select) {
+  const item = { name, bytes: u8, model: null, method: '' };
+  st.items.push(item);
+  refreshList();
+  if (select) await selectItem(st.items.length - 1);
+}
+async function ensureModel(item) {
+  if (item.model) return item.model;
+  const { text, method } = await NH.bytesToText(item.bytes);
+  const raw = NH.parseReplay(text);
+  item.model = NH.buildModel(raw); item.method = method;
+  item.bytes = null;
+  return item.model;
+}
+async function selectItem(i) {
+  const item = st.items[i]; if (!item) return;
+  try {
+    $('loading').classList.add('on');
+    await new Promise(r => setTimeout(r, 16));
+    const m = await ensureModel(item);
+    st.cur = i; st.model = m;
+    st.tau = 0; st.target = null; st.playing = false; st.endTime = -1; st.zoom = 1; st.panX = st.panY = 0;
+    st.tps = st.tpsFixed || (m.P <= 2 ? 3 : 5);
+    $('speed').value = String(st.tps);
+    if (![...$('speed').options].some(o => o.value === String(st.tps))) { const o = document.createElement('option'); o.value = o.textContent = String(st.tps); $('speed').appendChild(o); $('speed').value = String(st.tps); }
+    rebuildRenderer();
+    sfxReset(0);
+    $('scrub').max = String(m.T);
+    $('list').value = String(i);
+    $('hint').classList.toggle('on', !st.rec);
+    $('empty').classList.remove('on');
+    const notes = [];
+    if (item.method === 'js-inflate') notes.push('这个浏览器没有 DecompressionStream，已用内置解压器读取 .gz');
+    for (const w of m.warnings) notes.push(w);
+    if (notes.length) toast(notes.join('；'), 7000);
+    updateUI(true);
+  } catch (e) { showError(e); }
+  finally { $('loading').classList.remove('on'); }
+}
+function refreshList() {
+  const l = $('list'); l.innerHTML = '';
+  st.items.forEach((it, i) => { const o = document.createElement('option'); o.value = String(i); o.textContent = it.name; l.appendChild(o); });
+  l.style.display = st.items.length ? '' : 'none';
+  if (st.cur >= 0) l.value = String(st.cur);
+}
+async function loadFiles(files) {
+  const arr = [...files];
+  arr.sort((a, b) => a.name.localeCompare(b.name));
+  let first = true;
+  for (const f of arr) {
+    try { const buf = new Uint8Array(await f.arrayBuffer()); await addBytes(f.name, buf, first); first = false; }
+    catch (e) { showError(e); }
+  }
+}
+$('file').addEventListener('change', e => { loadFiles(e.target.files); e.target.value = ''; });
+$('open').addEventListener('click', () => $('file').click());
+$('list').addEventListener('change', e => selectItem(+e.target.value));
+// drag & drop
+let dragN = 0;
+window.addEventListener('dragenter', e => { e.preventDefault(); dragN++; $('drop').classList.add('on'); });
+window.addEventListener('dragleave', e => { e.preventDefault(); if (--dragN <= 0) { dragN = 0; $('drop').classList.remove('on'); } });
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => { e.preventDefault(); dragN = 0; $('drop').classList.remove('on'); if (e.dataTransfer && e.dataTransfer.files.length) loadFiles(e.dataTransfer.files); });
+
+function b64ToBytes(b64) {
+  const s = atob(b64.replace(/\s+/g, '')); const u = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+  return u;
+}
+
+/* ---------------- playback controls ---------------- */
+function play() { if (!st.model) return; if (st.tau >= st.model.T - 1e-6) { st.tau = 0; st.endTime = -1; } st.target = null; st.playing = true; $('hint').classList.remove('on'); updateUI(true); }
+function pause() { st.playing = false; updateUI(true); }
+function toggle() { st.playing ? pause() : play(); }
+function seek(t, tween) {
+  if (!st.model) return;
+  t = Math.max(0, Math.min(st.model.T, t));
+  st.playing = false;
+  if (tween) st.target = t; else { st.tau = t; st.target = null; }
+  st.endTime = t >= st.model.T ? 3.5 : -1;
+  st.dirty = true; updateUI(true);
+}
+function step(n) { if (!st.model) return; const base = st.target != null ? st.target : st.tau; seek(n > 0 ? Math.floor(base + 1e-6) + n : Math.ceil(base - 1e-6) + n, true); }
+$('play').addEventListener('click', toggle);
+$('first').addEventListener('click', () => seek(0));
+$('last').addEventListener('click', () => seek(st.model ? st.model.T : 0));
+$('prev').addEventListener('click', () => step(-1));
+$('next').addEventListener('click', () => step(1));
+$('scrub').addEventListener('input', e => seek(+e.target.value));
+$('speed').addEventListener('change', e => { st.tps = +e.target.value; });
+$('cam').value = st.cam;
+$('cam').addEventListener('change', e => { st.cam = e.target.value; st.zoom = 1; st.panX = st.panY = 0; st.dirty = true; });
+function syncToggles() {
+  $('tNum').classList.toggle('on', numbersOn());
+  $('tOrd').classList.toggle('on', st.orders);
+  $('tBloom').classList.toggle('on', st.bloom);
+  $('tSnd').classList.toggle('on', snd.on);
+}
+function numbersOn() { return st.numbers == null ? (STYLE === 'paper' || !!(st.model && st.model.P <= 2)) : st.numbers; }
+$('tNum').addEventListener('click', () => { st.numbers = !numbersOn(); syncToggles(); st.dirty = true; });
+$('tOrd').addEventListener('click', () => { st.orders = !st.orders; syncToggles(); st.dirty = true; });
+$('tBloom').addEventListener('click', () => { st.bloom = !st.bloom; syncToggles(); st.dirty = true; });
+$('tSnd').addEventListener('click', () => setSound(!snd.on));
+$('vol').value = String(snd.vol);
+$('vol').addEventListener('input', e => { snd.vol = +e.target.value; try { localStorage.setItem('nh.vol', String(snd.vol)); } catch (er) {} if (!snd.on && snd.vol > 0) setSound(true); else if (snd.master) snd.master.gain.setTargetAtTime(snd.vol, snd.ac.currentTime, 0.03); });
+$('recBtn').addEventListener('click', () => startRecord(false));
+$('expBtn').addEventListener('click', () => exportVideo());
+
+function updateUI(force) {
+  const now = performance.now();
+  if (!force && now - st.lastUI < 80) return;
+  st.lastUI = now;
+  const m = st.model;
+  $('play').textContent = st.playing ? '❚❚' : '▶';
+  $('play').title = st.playing ? '暂停（空格）' : '播放（空格）';
+  if (m) {
+    $('scrub').value = String(st.tau);
+    const k = Math.min(m.T, Math.floor(st.tau + 1e-6));
+    $('turn').textContent = '回合 ' + (m.turnNo[k] || 0) + ' / ' + (m.turnNo[m.T] || m.T);
+  } else $('turn').textContent = '—';
+  syncToggles();
+}
+
+/* ---------------- record mode & export ---------------- */
+function startRecord(exporting) {
+  if (!st.model) { toast('先打开一个回放文件'); return null; }
+  st.rec = { t: 0, tl: NH.recordTimeline(st.model, { tps: st.tpsFixed || undefined }), done: false, exporting: !!exporting, wait: exporting ? 0 : 0.8 };
+  st.playing = false; st.hover = -1; $('tip').classList.remove('on');
+  document.body.classList.add('rec');
+  $('hint').classList.remove('on');
+  if (!exporting && document.documentElement.requestFullscreen && !qs.has('record')) document.documentElement.requestFullscreen().catch(() => {});
+  if (exporting || wantedScale() !== st.S) rebuildRenderer();
+  fitCanvas();
+  window.__NEONHIVE_DONE = false;
+  audioResume(); sfxJump(-1);
+  return st.rec;
+}
+function stopRecord() {
+  if (!st.rec) return;
+  const wasExport = st.rec.exporting;
+  st.rec = null;
+  document.body.classList.remove('rec');
+  if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+  fitCanvas();
+  if (wasExport || wantedScale() !== st.S) rebuildRenderer();
+  seek(st.model ? st.model.T : 0);
+}
+let recorder = null;
+function pickMime() {
+  if (typeof MediaRecorder === 'undefined') return null;
+  for (const t of ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9', 'video/webm', 'video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4'])
+    if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) return t;
+  return '';
+}
+function exportVideo() {
+  if (!st.model) { toast('先打开一个回放文件'); return; }
+  const mime = pickMime();
+  if (mime == null || !cv.captureStream) { toast('这个浏览器不支持直接导出视频，可以用录屏模式加录屏软件', 6000); return; }
+  const rec = startRecord(true);
+  if (!rec) return;
+  const stream = cv.captureStream(60);
+  const ac = audioInit();
+  if (ac && snd.on) {
+    if (!snd.dest) { snd.dest = ac.createMediaStreamDestination(); snd.master.connect(snd.dest); }
+    for (const t of snd.dest.stream.getAudioTracks()) stream.addTrack(t);
+  }
+  const chunks = [];
+  try { recorder = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 16e6, audioBitsPerSecond: 192e3 } : { videoBitsPerSecond: 16e6 }); }
+  catch (e) { stopRecord(); showError(e); return; }
+  recorder.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  recorder.onstop = () => {
+    $('expov').classList.remove('on');
+    if (!chunks.length) { toast('没有录到画面'); return; }
+    const type = recorder.mimeType || mime || 'video/webm';
+    const blob = new Blob(chunks, { type });
+    const m = st.model, ext = /mp4/.test(type) ? 'mp4' : 'webm';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'neonhive_' + m.mode + '_seed' + m.seed + '_' + m.names.join('-vs-').replace(/[^\w\-一-龥]+/g, '_').slice(0, 60) + '.' + ext;
+    document.body.appendChild(a); a.click(); a.remove();
+    toast('视频已导出：' + a.download, 6000);
+    recorder = null;
+  };
+  rec.onDone = () => { setTimeout(() => { if (recorder && recorder.state !== 'inactive') recorder.stop(); stopRecord(); }, 200); };
+  rec.onAbort = () => { chunks.length = 0; if (recorder && recorder.state !== 'inactive') recorder.stop(); };
+  $('expov').classList.add('on');
+  recorder.start(500);
+}
+document.addEventListener('fullscreenchange', () => fitCanvas());
+
+/* ---------------- map interaction ---------------- */
+function toLogical(e) {
+  const r = cv.getBoundingClientRect();
+  return { x: (e.clientX - r.left) / r.width * NH.W, y: (e.clientY - r.top) / r.height * NH.H };
+}
+function inMap(p) { const L = st.r && st.r.layout.map; return L && p.x >= L.x && p.x <= L.x + L.w && p.y >= L.y && p.y <= L.y + L.h; }
+let drag = null;
+cv.addEventListener('mousemove', e => {
+  if (!st.r || st.rec) return;
+  const p = toLogical(e);
+  if (drag) { st.panX = drag.px + (p.x - drag.x); st.panY = drag.py + (p.y - drag.y); st.dirty = true; return; }
+  const ck = st.r.chartHit ? st.r.chartHit(p.x, p.y) : null;
+  if (ck !== st.chartHover) { st.chartHover = ck; st.dirty = true; }
+  cv.classList.toggle('chart', ck != null);
+  if (st.chartDrag && ck != null) { seek(ck, false); }
+  const i = inMap(p) ? st.r.pick(p.x, p.y, st.tau, view()) : -1;
+  if (i !== st.hover) { st.hover = i; st.dirty = true; }
+  const tip = $('tip');
+  if (i >= 0) {
+    const c = st.r.cellInfo(i, st.tau), m = st.model;
+    let html = '<b>(' + c.q + ', ' + c.r + ')</b> 第 ' + c.ring + ' 圈';
+    if (c.void) html += '<br>虚空（已塌陷）';
+    else if (c.mountain) html += '<br>山';
+    else {
+      if (c.energy) html += ' · 能源格';
+      const who = c.owner >= 0 ? '<span style="color:' + (st.colors && st.colors[c.owner] || PALETTE[c.owner]) + '">' + escapeHtml(m.names[c.owner]) + '</span>' : '中立';
+      html += '<br>' + who + ' · 兵力 ' + c.troops;
+    }
+    tip.innerHTML = html;
+    const sr = stage.getBoundingClientRect();
+    tip.style.left = (e.clientX - sr.left + 14) + 'px'; tip.style.top = (e.clientY - sr.top + 14) + 'px';
+    tip.classList.add('on');
+  } else tip.classList.remove('on');
+});
+cv.addEventListener('mouseleave', () => { st.hover = -1; st.chartHover = null; st.chartDrag = false; $('tip').classList.remove('on'); st.dirty = true; drag = null; });
+cv.addEventListener('mousedown', e => {
+  if (!st.r || st.rec) return; const p = toLogical(e);
+  const ck = st.r.chartHit ? st.r.chartHit(p.x, p.y) : null;
+  if (ck != null) { st.chartDrag = true; seek(ck, true); return; }
+  if (!inMap(p)) return; drag = { x: p.x, y: p.y, px: st.panX, py: st.panY }; cv.classList.add('drag'); });
+window.addEventListener('mouseup', () => { drag = null; st.chartDrag = false; cv.classList.remove('drag'); });
+cv.addEventListener('dblclick', () => { st.zoom = 1; st.panX = st.panY = 0; st.dirty = true; });
+cv.addEventListener('wheel', e => {
+  if (!st.r || st.rec) return;
+  const p = toLogical(e); if (!inMap(p)) return;
+  e.preventDefault();
+  const L = st.r.layout.map, cx = L.x + L.w / 2, cy = L.y + L.h / 2;
+  const z0 = st.zoom, z1 = Math.max(1, Math.min(8, z0 * Math.exp(-e.deltaY * 0.0015)));
+  const ox = cx + st.panX, oy = cy + st.panY;
+  st.panX = p.x - (p.x - ox) * (z1 / z0) - cx; st.panY = p.y - (p.y - oy) * (z1 / z0) - cy;
+  if (z1 === 1) { st.panX = st.panY = 0; }
+  st.zoom = z1; st.dirty = true;
+}, { passive: false });
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+/* ---------------- keyboard ---------------- */
+const SPEEDS = [1, 2, 3, 4, 5, 6, 8, 12, 20];
+window.addEventListener('keydown', e => {
+  if (e.target && (e.target.tagName === 'INPUT' && e.target.type !== 'range' || e.target.tagName === 'SELECT')) return;
+  if (st.rec) { if (e.key === 'Escape') { if (st.rec.onAbort) st.rec.onAbort(); stopRecord(); } return; }
+  const k = e.key;
+  if (k === ' ') { e.preventDefault(); toggle(); }
+  else if (k === 'ArrowRight') { e.preventDefault(); step(e.shiftKey ? 10 : 1); }
+  else if (k === 'ArrowLeft') { e.preventDefault(); step(e.shiftKey ? -10 : -1); }
+  else if (k === 'Home') seek(0);
+  else if (k === 'End') seek(st.model ? st.model.T : 0);
+  else if (k === 'ArrowUp' || k === 'ArrowDown') {
+    e.preventDefault();
+    let i = SPEEDS.indexOf(st.tps); if (i < 0) i = 2;
+    i = Math.max(0, Math.min(SPEEDS.length - 1, i + (k === 'ArrowUp' ? 1 : -1)));
+    st.tps = SPEEDS[i]; $('speed').value = String(st.tps); toast('速度 ' + st.tps + ' 回合/秒', 1200);
+  }
+  else if (k === 'r' || k === 'R') startRecord(false);
+  else if (k === 'n' || k === 'N') $('tNum').click();
+  else if (k === 'm' || k === 'M') { setSound(!snd.on); toast(snd.on ? '音效开' : '音效关', 1000); }
+  else if (k === 'o' || k === 'O') $('tOrd').click();
+  else if ((k === 'b' || k === 'B') && STYLE === 'neon') $('tBloom').click();
+  else if (k === 'c' || k === 'C') { st.cam = st.cam === 'fixed' ? 'storm' : 'fixed'; $('cam').value = st.cam; st.zoom = 1; st.panX = st.panY = 0; st.dirty = true; toast(st.cam === 'fixed' ? '固定镜头' : '跟随塌陷镜头', 1200); }
+  else if (k === 'f' || k === 'F') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); }
+  else if (k === '0') { st.zoom = 1; st.panX = st.panY = 0; st.dirty = true; }
+  else if (k === '?' || k === 'h' || k === 'H') $('help').classList.toggle('on');
+});
+$('helpBtn').addEventListener('click', () => $('help').classList.toggle('on'));
+$('help').addEventListener('click', () => $('help').classList.remove('on'));
+
+/* ---------------- main loop ---------------- */
+function view() {
+  return { tau: st.tau, cam: st.cam, zoom: st.zoom, panX: st.panX, panY: st.panY, fade: st.fade, numbers: st.numbers, orders: st.orders, bloom: st.bloom,
+    endTime: st.endTime, intro: 0, reveal: false, hover: st.hover, chartHover: st.chartHover };
+}
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.1, Math.max(0, (now - last) / 1000)); last = now;
+  if (st.r && st.model) {
+    const m = st.model;
+    if (st.rec) {
+      const rc = st.rec;
+      if (rc.wait > 0) { rc.wait -= dt; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = STYLE === 'paper' ? '#F0EBE1' : '#000'; ctx.fillRect(0, 0, cv.width, cv.height); }
+      else {
+        if (!rc.done) rc.t += dt;
+        if (rc.t >= rc.tl.total && !rc.done) { rc.done = true; rc.t = rc.tl.total; window.__NEONHIVE_DONE = true; if (rc.onDone) rc.onDone(); }
+        const s = rc.tl.at(rc.t);
+        sfxAdvance(s.intro > 0 && s.tau === 0 ? -1 : s.tau, true);
+        st.r.render(ctx, { tau: s.tau, endTime: s.endTime, intro: s.intro, introT: s.introT, cam: st.cam, fade: 2, numbers: numbersOn(), orders: st.orders, bloom: st.bloom, reveal: true, recording: true });
+        if (rc.exporting) $('expov').textContent = '正在导出视频 ' + rc.t.toFixed(1) + ' / ' + rc.tl.total.toFixed(1) + ' 秒 · 请让这个标签页保持在前台 · Esc 取消';
+      }
+    } else {
+      let changed = st.dirty;
+      if (st.playing) {
+        st.tau += dt * st.tps;
+        if (st.tau >= m.T) { st.tau = m.T; st.endTime = Math.max(0, st.endTime < 0 ? 0 : st.endTime + dt); }
+        changed = true;
+      } else if (st.target != null) {
+        const d = st.target - st.tau, sp = Math.max(6, Math.abs(d) * 8) * dt;
+        if (Math.abs(d) <= sp) { st.tau = st.target; st.target = null; } else st.tau += Math.sign(d) * sp;
+        changed = true;
+      } else if (st.tau >= m.T && st.endTime >= 0 && st.endTime < 8) { st.endTime += dt; changed = true; }
+      sfxAdvance(st.tau, st.playing);
+      const ft = st.playing ? 2 : 0.5;
+      if (Math.abs(st.fade - ft) > 0.01) { st.fade += (ft - st.fade) * Math.min(1, dt * 5); changed = true; }
+      // pulses (storm warning) keep animating while paused only if visible: cheap enough to just redraw at low rate
+      if (changed || now - (st.lastDraw || 0) > 250) {
+        st.r.render(ctx, view());
+        st.lastDraw = now; st.dirty = false;
+      }
+      updateUI(false);
+    }
+  }
+  requestAnimationFrame(frame);
+}
+
+/* ---------------- automation hook (deterministic capture by external tools) ---------------- */
+window.neonhive = {
+  loadBytes: (u8, name) => addBytes(name || 'replay', u8, true),
+  model: () => st.model,
+  /** Render the scripted video timeline at time t seconds; returns the total length in seconds. */
+  renderAt: (t) => { if (!st.r) return 0; const tl = NH.recordTimeline(st.model, { tps: st.tpsFixed || undefined }); const s = tl.at(t); st.r.render(ctx, Object.assign({ cam: st.cam, fade: 2, numbers: numbersOn(), orders: st.orders, bloom: st.bloom, reveal: true, recording: true }, s)); return tl.total; },
+  startRecord: () => startRecord(false),
+};
+
+/* ---------------- boot ---------------- */
+async function boot() {
+  fitCanvas();
+  requestAnimationFrame(frame);
+  // draw an idle title on the canvas until something is loaded
+  ctx.fillStyle = STYLE === 'paper' ? '#F0EBE1' : '#03040a'; ctx.fillRect(0, 0, cv.width, cv.height);
+  const demos = [];
+  for (const id of ['demo-duel', 'demo-ffa']) {
+    const el = $(id);
+    if (el && el.textContent.trim().length > 100) demos.push({ name: el.getAttribute('data-name') || id, b64: el.textContent });
+  }
+  const src = qs.get('src');
+  try {
+    if (src) {
+      const res = await fetch(src);
+      if (!res.ok) throw new Error('读取 ' + src + ' 失败：HTTP ' + res.status);
+      await addBytes(src.split('/').pop() || 'replay', new Uint8Array(await res.arrayBuffer()), true);
+    }
+    const want = qs.get('demo');
+    const order = want === 'ffa' ? demos.slice().reverse() : demos;
+    for (let i = 0; i < order.length; i++) await addBytes(order[i].name, b64ToBytes(order[i].b64), !src && i === 0);
+  } catch (e) { showError(e); }
+  if (!st.items.length) $('empty').classList.add('on');
+  if (qs.get('record') === '1' && st.model) startRecord(false);
+  else if (qs.get('autoplay') === '1' && st.model) play();
+}
+boot();
+})();
+
+</script>
+</body>
+</html>

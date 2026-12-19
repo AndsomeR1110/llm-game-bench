@@ -1,0 +1,23 @@
+{
+ "over": {
+  "margin_frac": 0.0,
+  "reserve": 0.0,
+  "feed": 0.5,
+  "feed_min": 10,
+  "front_hold": 0.0
+ },
+ "fitness": 0.55835,
+ "per": {
+  "ace": 0.3,
+  "rush": 0.45,
+  "turtle": 0.7167,
+  "sniper": 0.7667
+ },
+ "rules": {},
+ "opps": [
+  "ace",
+  "rush",
+  "turtle",
+  "sniper"
+ ]
+}
