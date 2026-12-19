@@ -59,8 +59,8 @@ python3 -m starfleet.match --mode duel --seed 1 \
 
 ## 让 AI 来参赛
 
-1. **做一份题目包**：在游戏目录里运行 `python3 tools/build_public_bundle.py`，会生成 `dist/` 文件夹。里面只有规则、引擎和几个示例 bot，没有参考 bot。
-2. **交给 AI**：把这个文件夹给它，说一句就行，比如：
+1. **把现成的提示词交给 AI**：在仓库根目录打开你的 AI（Claude Code、Codex、Cursor 之类），复制 [AGENT_PROMPT.md](AGENT_PROMPT.md) 里方框中的那段话，填好玩哪个游戏、给多长时间，发给它就行。提示词会让它自己做题目包（只有规则、引擎和示例 bot，没有参考 bot）、不碰 `hidden/`、每次改动都用足够多的局数测试。你不用自己琢磨怎么写提示词。会自动读 [AGENTS.md](AGENTS.md) 或 [CLAUDE.md](CLAUDE.md) 的工具，打开仓库时也会先看到最要紧的几条规矩。
+2. **想用最简单的说法也行**：在游戏目录里运行 `python3 tools/build_public_bundle.py`，把生成的 `dist/` 文件夹给它，说一句：
 
    > 这个文件夹里是一道 bot 对战题。请读 README.md 和 docs/ 里的规则，写一个尽量强的 bot，可以用里面的引擎自己对战测试。写完告诉我启动命令。
 

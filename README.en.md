@@ -61,8 +61,8 @@ Neon Hive works the same way: use the `neon-hive` folder, the `neonhive` module 
 
 ## Let an AI compete
 
-1. **Make the contestant package**: in a game folder, run `python3 tools/build_public_bundle.py`. It creates a `dist/` folder with only the rules, the engine and a few sample bots. The reference bots are not in it.
-2. **Hand it to the AI** with a short prompt, for example:
+1. **Give your AI our ready-made prompt**: open your AI (Claude Code, Codex, Cursor and the like) in the repo's root folder, copy the block in [AGENT_PROMPT.en.md](AGENT_PROMPT.en.md), fill in the game and the time, and send it. The prompt tells the AI to build the contestant package (rules, engine and sample bots, no reference bots), stay away from `hidden/`, and test every change properly. You don't have to write a prompt yourself. Tools that read [AGENTS.md](AGENTS.md) or [CLAUDE.md](CLAUDE.md) also pick up the key rules on their own.
+2. **Prefer a short prompt?** Run `python3 tools/build_public_bundle.py` in a game folder, give the AI the `dist/` folder it creates, and say something like:
 
    > This folder contains a bot-battle challenge. Read README.md and the rules in docs/, then write the strongest bot you can. You can use the engine in this folder to test it. When you're done, tell me the command that starts your bot.
 
