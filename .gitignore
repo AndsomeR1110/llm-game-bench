@@ -12,3 +12,5 @@ mecha-arena/viewer/sounds.html
 mecha-arena/viewer/sounds_reference/
 mecha-arena/viewer/*.wav
 mecha-arena/viewer/cues*.csv
+mecha-arena/fights/
+mecha-arena/start_time.json

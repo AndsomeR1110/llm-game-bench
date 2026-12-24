@@ -11,7 +11,7 @@ You are a contestant. Follow [AGENT_PROMPT.en.md](AGENT_PROMPT.en.md) (Chinese: 
 - Do not edit the engine. Official scoring uses the original.
 - Test every change with at least 100 games (50 maps x 2 seats) against the previous version on the same seeds. The win rate's error is about 0.5 / sqrt(games).
 
-For Mecha Arena, follow [mecha-arena/PROMPT.md](mecha-arena/PROMPT.md) instead. Build the bundle with `cd mecha-arena && python3 tools/build_public_bundle.py ../workspace/mecha-arena`, work inside it, and don't go looking for the secret reference bot elsewhere.
+For Mecha Arena, follow [mecha-arena/PLAY.md](mecha-arena/PLAY.md) instead: work in a fresh folder that holds only the release zip, not in this repo. If you are already in this repo, run `cd mecha-arena && python3 -m mecha.cli init ../workspace/mecha-arena` and work only inside that folder. Don't go looking for the secret reference bot elsewhere.
 
 ## If you are asked to improve Mecha Arena's sound
 

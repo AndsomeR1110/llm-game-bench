@@ -132,7 +132,8 @@ def bot_name(c):
     """从选手写法里取个名字：文件夹名，或者程序文件名"""
     c = c.strip().strip('"').rstrip("/\\")
     if not os.path.exists(c): c = c.split()[-1].strip('"')
-    c = os.path.abspath(c); n = os.path.splitext(os.path.basename(c))[0]
+    c = os.path.abspath(c); n = os.path.basename(c)
+    if not os.path.isdir(c): n = os.path.splitext(n)[0]           # 文件夹名里的点要留着，例如 v1.5
     return n if n not in ("bot", "main", "my_bot") or os.path.isdir(c) else os.path.basename(os.path.dirname(c)) or n
 
 

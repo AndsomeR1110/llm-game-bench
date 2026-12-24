@@ -69,7 +69,7 @@ python3 -m starfleet.match --mode duel --seed 1 \
 
 ## 让 AI 来参赛
 
-下面说的是星际舰队和霓虹蜂巢。机甲擂台有自己的提示词 [mecha-arena/PROMPT.md](mecha-arena/PROMPT.md)，做法写在[它的说明](mecha-arena/README.md#让-ai-来参赛)里。
+下面说的是星际舰队和霓虹蜂巢。机甲擂台更简单，不用克隆仓库：把[它的说明](mecha-arena/README.md#一句话开始)第一屏的两行提示词发给 AI 就能开始。
 
 1. **把现成的提示词交给 AI**：在仓库根目录打开你的 AI（Claude Code、Codex、Cursor 之类），复制 [AGENT_PROMPT.md](AGENT_PROMPT.md) 里方框中的那段话，填好玩哪个游戏、给多长时间，发给它就行。提示词会让它自己做题目包（只有规则、引擎和示例 bot，没有参考 bot）、不碰 `hidden/`、每次改动都用足够多的局数测试。你不用自己琢磨怎么写提示词。会自动读 [AGENTS.md](AGENTS.md) 或 [CLAUDE.md](CLAUDE.md) 的工具，打开仓库时也会先看到最要紧的几条规矩。
 2. **想用最简单的说法也行**：在游戏目录里运行 `python3 tools/build_public_bundle.py`，把生成的 `dist/` 文件夹给它，说一句：

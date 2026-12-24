@@ -71,7 +71,7 @@ Mecha Arena's commands are a little different; see [mecha-arena/README.md](mecha
 
 ## Let an AI compete
 
-This section is about Star Fleet and Neon Hive. Mecha Arena has its own prompt, [mecha-arena/PROMPT.md](mecha-arena/PROMPT.md), and its [README](mecha-arena/README.md) explains the steps (both in Chinese).
+This section is about Star Fleet and Neon Hive. Mecha Arena is simpler and needs no clone: send your AI the two-line prompt at the top of [its README](mecha-arena/README.md) (in Chinese).
 
 1. **Give your AI our ready-made prompt**: open your AI (Claude Code, Codex, Cursor and the like) in the repo's root folder, copy the block in [AGENT_PROMPT.en.md](AGENT_PROMPT.en.md), fill in the game and the time, and send it. The prompt tells the AI to build the contestant package (rules, engine and sample bots, no reference bots), stay away from `hidden/`, and test every change properly. You don't have to write a prompt yourself. Tools that read [AGENTS.md](AGENTS.md) or [CLAUDE.md](CLAUDE.md) also pick up the key rules on their own.
 2. **Prefer a short prompt?** Run `python3 tools/build_public_bundle.py` in a game folder, give the AI the `dist/` folder it creates, and say something like:

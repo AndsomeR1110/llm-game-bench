@@ -17,7 +17,7 @@ We watched AIs write bots from scratch several times, and they tend to trip over
 
 This prompt warns about all of that up front and gives the AI a way of working: get something running first, improve it one step at a time, and check every step with enough games. You only fill in two things: which game, and how much time.
 
-This page covers Star Fleet and Neon Hive. Mecha Arena plays very differently, so use [mecha-arena/PROMPT.md](mecha-arena/PROMPT.md) (in Chinese) for it.
+This page covers Star Fleet and Neon Hive. Mecha Arena plays very differently, so use [its own two-line prompt](mecha-arena/README.md) (in Chinese).
 
 ## How to use it
 
