@@ -1,1 +1,158 @@
-{}
+{
+  "cut0": {
+    "gain": 1.19
+  },
+  "cut1": {
+    "gain": 1.25
+  },
+  "cut2": {
+    "gain": 1.25
+  },
+  "clash": {
+    "gain": 1.21
+  },
+  "ram": {
+    "gain": 1.23
+  },
+  "swing": {
+    "gain": 1.1
+  },
+  "rifle0": {
+    "gain": 1.25
+  },
+  "rifle1": {
+    "gain": 1.25
+  },
+  "rifle2": {
+    "gain": 1.26
+  },
+  "gat0": {
+    "gain": 1.21
+  },
+  "gat1": {
+    "gain": 1.23
+  },
+  "gat2": {
+    "gain": 1.19
+  },
+  "shot0": {
+    "gain": 1.2
+  },
+  "shot1": {
+    "gain": 1.22
+  },
+  "shot2": {
+    "gain": 1.22
+  },
+  "charge": {
+    "gain": 0.81
+  },
+  "rail": {
+    "gain": 1.22
+  },
+  "launch": {
+    "gain": 1.1
+  },
+  "boom0": {
+    "gain": 1.21
+  },
+  "boom1": {
+    "gain": 1.24
+  },
+  "ko": {
+    "gain": 1.25
+  },
+  "tear": {
+    "gain": 0.83
+  },
+  "rubble": {
+    "gain": 0.93
+  },
+  "steph0": {
+    "gain": 1.26
+  },
+  "steph1": {
+    "gain": 0.96
+  },
+  "steph2": {
+    "gain": 1.26
+  },
+  "stepl0": {
+    "gain": 1.12
+  },
+  "stepl1": {
+    "gain": 0.68
+  },
+  "stepl2": {
+    "gain": 1.12
+  },
+  "dash": {
+    "gain": 1.13
+  },
+  "land": {
+    "gain": 1.18
+  },
+  "od": {
+    "gain": 1.24
+  },
+  "down": {
+    "gain": 0.61
+  },
+  "steam": {
+    "gain": 0.96
+  },
+  "ping0": {
+    "gain": 1.08
+  },
+  "ping1": {
+    "gain": 0.92
+  },
+  "ping2": {
+    "gain": 0.95
+  },
+  "ping3": {
+    "gain": 1.06
+  },
+  "crack": {
+    "gain": 1.25
+  },
+  "dome": {
+    "gain": 0.83
+  },
+  "field0": {
+    "gain": 0.59
+  },
+  "field1": {
+    "gain": 0.83
+  },
+  "field2": {
+    "gain": 0.78
+  },
+  "hook": {
+    "gain": 1.13
+  },
+  "zap0": {
+    "gain": 0.83
+  },
+  "zap1": {
+    "gain": 0.7
+  },
+  "zap2": {
+    "gain": 0.82
+  },
+  "cheer": {
+    "gain": 1.03
+  },
+  "horn": {
+    "gain": 0.65
+  },
+  "hit": {
+    "gain": 1.24
+  },
+  "whoosh": {
+    "gain": 1.34
+  },
+  "tick": {
+    "gain": 0.77
+  }
+}
