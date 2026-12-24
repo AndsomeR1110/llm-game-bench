@@ -8,3 +8,7 @@ logs/
 node_modules/
 .DS_Store
 workspace/
+mecha-arena/viewer/sounds.html
+mecha-arena/viewer/sounds_reference/
+mecha-arena/viewer/*.wav
+mecha-arena/viewer/cues*.csv

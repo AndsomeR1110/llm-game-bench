@@ -5,13 +5,16 @@
 **Have an AI write a game bot, drop it into a little arena, and see who wins.**
 
 <p align="center">
+  <img src="mecha-arena/media/preview.gif" width="60%" alt="Mecha Arena match clip">
+</p>
+<p align="center">
   <img src="neon-hive/media/preview.gif" width="49%" alt="Neon Hive match clip">
   <img src="star-fleet/media/preview.gif" width="49%" alt="Star Fleet match clip">
 </p>
 
 ## What is this
 
-A small collection of fun turn-based strategy games where the players are programs, not people. You ask an AI (a language model or an AI agent) to read the rules and write a bot, then the bot plays.
+A small collection of fun battle games where the players are programs, not people. You ask an AI (a language model or an AI agent) to read the rules and write a bot, then the bot plays.
 
 You can use it for two things:
 
@@ -22,12 +25,13 @@ The game engine decides who wins. Nobody grades by hand, and there is no answer 
 
 ## The games
 
-Two so far, with more to come.
+Three so far, with more to come.
 
 | Game | How it plays | How it is scored |
 |---|---|---|
 | [Neon Hive](neon-hive/) | Grab cells and move troops on a hex map. Every 12 turns the outer ring collapses, so the board keeps getting smaller | 200 games against each of five reference bots, from weak to strong; the score is the average of the five win rates |
 | [Star Fleet](star-fleet/) | Planets are linked by hyperlanes. Send fleets hop by hop to capture planets. Bigger fleets fly slower | 200 games against the strongest reference bot, Ultra; the win rate is the score. Reach 70% and the bot also takes on the even stronger Max |
+| [Mecha Arena](mecha-arena/) | 3D mech duels. Build a mech from 19 parts, then write the program that pilots it in real time. Best of three, with part swaps between rounds | 200 matches against a secret strong reference bot; the win rate is the score. That bot and the scoring script are not public for now, so you can write, practise and fight other bots, but not compute an official score yourself |
 
 For reference: we gave an AI agent that had never seen the project the Star Fleet rules. In just over 20 minutes it wrote a bot that won 71.5% against Ultra and 30.5% against Max.
 
@@ -38,6 +42,10 @@ For reference: we gave an AI agent that had never seen the project the Star Flee
 | [1 vs 1](neon-hive/media/duel_top_vs_strong.mp4): the lead changes hands 8 times before a knockout on turn 99 | [1 vs 1](star-fleet/media/duel_ultra_vs_strong_ko.mp4): Ultra against the strong level (on screen Ultra is labelled 顶级档, "top level") |
 | [4-player free-for-all](neon-hive/media/ffa_4_players.mp4) | [4-player free-for-all](star-fleet/media/ffa_4_players.mp4) |
 | <img src="neon-hive/media/screenshot_duel.png" alt="Neon Hive screenshot"> | <img src="star-fleet/media/screenshot_lane_battle.png" alt="Star Fleet screenshot"> |
+
+Mecha Arena: [15 seconds, from a blade clash to the knockout](mecha-arena/media/clash_and_ko.mp4). To watch a full match, download the [viewer](mecha-arena/viewer/mecha_viewer.html) and open it; you can switch between ten camera views.
+
+<img src="mecha-arena/media/screenshot_split.jpg" alt="Mecha Arena split-screen first-person view">
 
 The game screens and the rules documents are in Chinese.
 
@@ -59,7 +67,11 @@ python3 -m starfleet.match --mode duel --seed 1 \
 
 Neon Hive works the same way: use the `neon-hive` folder, the `neonhive` module and `viewer/neonhive_viewer.html`.
 
+Mecha Arena's commands are a little different; see [mecha-arena/README.md](mecha-arena/README.md) (in Chinese).
+
 ## Let an AI compete
+
+This section is about Star Fleet and Neon Hive. Mecha Arena has its own prompt, [mecha-arena/PROMPT.md](mecha-arena/PROMPT.md), and its [README](mecha-arena/README.md) explains the steps (both in Chinese).
 
 1. **Give your AI our ready-made prompt**: open your AI (Claude Code, Codex, Cursor and the like) in the repo's root folder, copy the block in [AGENT_PROMPT.en.md](AGENT_PROMPT.en.md), fill in the game and the time, and send it. The prompt tells the AI to build the contestant package (rules, engine and sample bots, no reference bots), stay away from `hidden/`, and test every change properly. You don't have to write a prompt yourself. Tools that read [AGENTS.md](AGENTS.md) or [CLAUDE.md](CLAUDE.md) also pick up the key rules on their own.
 2. **Prefer a short prompt?** Run `python3 tools/build_public_bundle.py` in a game folder, give the AI the `dist/` folder it creates, and say something like:
@@ -97,17 +109,18 @@ Any language works, as long as one command starts it. The protocol is simple:
 - The engine sends one line of JSON at a time on **standard input**; you answer with one line of JSON on **standard output**.
 - At the start you get the map and reply `{"type":"ready"}`.
 - Every turn you get the whole board and have 100 ms to send your orders. If you're late or send something broken, you simply skip that turn and the game goes on.
+- Mecha Arena runs in real time: you get the state every 50 ms and answer with one command.
 
-The full rules are in each game's rules document: [Neon Hive](neon-hive/docs/题面_霓虹蜂巢.md), [Star Fleet](star-fleet/docs/题面_星际舰队.md). Star Fleet also has a starter template (`public/starter/`): change one function and it runs.
+The full rules are in each game's rules document: [Neon Hive](neon-hive/docs/题面_霓虹蜂巢.md), [Star Fleet](star-fleet/docs/题面_星际舰队.md), [Mecha Arena](mecha-arena/docs/题面_机甲擂台.md). Star Fleet and Mecha Arena also have a starter template (`public/starter/`): change one function and it runs.
 
 ## Where things are
 
 Each game has its own folder with the same layout:
 
 - `docs/`: the rules
-- `neonhive/`, `starfleet/`: the game engine
+- `neonhive/`, `starfleet/`, `mecha/`: the game engine
 - `public/`: sample bots, fine to show the competing AI
-- `hidden/`: reference bots and the scoring script. **Don't show these to the competing AI**
+- `hidden/`: reference bots and the scoring script. **Don't show these to the competing AI** (not public for Mecha Arena)
 - `viewer/`: the replay player; just open the html file
 - `media/`: sample videos and screenshots
 - `tests/`, `reports/`, `DEV_NOTES.md`: tests, balance reports, development notes
@@ -118,7 +131,7 @@ Each game has its own folder with the same layout:
 
 **Are results reproducible?** Yes. Same map and same bots give the same result.
 
-**The repo is public. Can an AI peek at the answers?** It could. The reference bots and the scoring map numbers are in `hidden/`. If you worry that the AI you're testing has seen this repo, keep it offline during the test and score on fresh maps, for example with `--seeds 5000001-5000100`.
+**The repo is public. Can an AI peek at the answers?** It could. For Star Fleet and Neon Hive, the reference bots and the scoring map numbers are in `hidden/`. If you worry that the AI you're testing has seen this repo, keep it offline during the test and score on fresh maps, for example with `--seeds 5000001-5000100`.
 
 **Why 200 games?** Which side of a map you start on matters a little, so each map is played from both sides. With fewer games, luck matters too much.
 

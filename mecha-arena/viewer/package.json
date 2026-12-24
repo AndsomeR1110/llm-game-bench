@@ -1,0 +1,27 @@
+{
+  "name": "mecha-arena-viewer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "机甲擂台 3D 回放播放器",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "node tools/build.mjs ../replays/demo_r1.json.gz,../replays/demo_r2.json.gz,../replays/demo_r3.json.gz mecha_viewer.html",
+    "sounds:check": "node tools/sounds.mjs check",
+    "sounds:page": "node tools/sounds.mjs page sounds.html ../replays/demo_r1.json.gz,../replays/demo_r2.json.gz,../replays/demo_r3.json.gz,../replays/sound_check.json.gz",
+    "sounds:export": "node tools/sounds.mjs export sounds_reference",
+    "sounds:mix": "node tools/audio.mjs ../replays/demo_r1.json.gz mix_new.wav --cues cues.csv",
+    "sounds:mix:old": "node tools/audio.mjs ../replays/demo_r1.json.gz mix_old.wav --synth"
+  },
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "three": "^0.188.0"
+  },
+  "optionalDependencies": {
+    "@fontsource/barlow-condensed": "^5.3.1",
+    "@fontsource/noto-sans-sc": "^5.3.2",
+    "@napi-rs/canvas": "^1.2.1",
+    "gl": "^10.0.0-rc.3",
+    "jsdom": "^31.3.0"
+  }
+}
