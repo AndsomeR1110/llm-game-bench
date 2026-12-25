@@ -139,4 +139,4 @@ Each game has its own folder with the same layout:
 
 ## License
 
-[MIT](LICENSE)
+Code is [MIT](LICENSE). **Mecha Arena audio is excluded**: sound effects were generated with the elevenlabs.io free plan and music with Google Lyria, for non-commercial use only. See the [audio license notice](mecha-arena/viewer/sounds/LICENSE.md). Fonts keep their own licenses.

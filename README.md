@@ -137,4 +137,4 @@ python3 -m starfleet.evaluate --candidate "python3 /A的bot.py" \
 
 ## 许可证
 
-[MIT](LICENSE)
+代码按 [MIT](LICENSE) 授权。**机甲擂台的音频除外**：音效由 elevenlabs.io 免费档生成，配乐由 Google Lyria 生成，只能非商用，见[音频许可说明](mecha-arena/viewer/sounds/LICENSE.md)。字体各按自己的许可证。

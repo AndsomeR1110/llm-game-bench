@@ -2,12 +2,11 @@
 // 约定：+Z 朝前，+Y 朝上，机体右手在 -X。肢体从关节沿 -Y 伸出。
 import * as THREE from 'three';
 import { Builder, detailMaterial } from './kit.js';
+import { PAINT } from './theme.js';
+import { SK2, LEGS2, HIPS2, CORES2, WPN2, SPADE } from './mech2.js';
 
 const C = h => new THREE.Color(h);
-export const TEAMS = [
-  { main: 0xd3d8dc, second: 0x16294d, accent: 0xff7d1f, frame: 0x30343b, steel: 0xaab0b8, glow: 0x35d6ff, edge: 0xffffff, ui: '#37D3FF' },
-  { main: 0x8e0f16, second: 0x24262b, accent: 0xf0a81e, frame: 0x2b2a2b, steel: 0x8d8a86, glow: 0xff5320, edge: 0xffd9b8, ui: '#FF5B35' },
-];
+export const TEAMS = PAINT;
 const pal = t => ({ main: C(t.main), second: C(t.second), accent: C(t.accent), frame: C(t.frame), steel: C(t.steel), edge: C(t.edge), rubber: C(0x15161a), glow: C(t.glow), dark: C(0x101114), white: C(0xf2f2ee) });
 
 const SK = {}; // 骨架尺寸
@@ -462,7 +461,8 @@ const WPN = {
   },
 };
 
-export const PART_OF = { hips: 'legs', torso: 'core', head: 'head', rU: 'right', rF: 'right', rH: 'right', rX: 'right', lU: 'left', lF: 'left', lH: 'left', lX: 'left', back: 'back', bk2: 'back', wR: 'core', wL: 'core' };
+Object.assign(SK, SK2); Object.assign(LEGS, LEGS2); Object.assign(HIPS, HIPS2); Object.assign(CORES, CORES2); Object.assign(WPN, WPN2); FORE.furnace = FORE.bulwark; FORE.twin = FORE.ranger;
+export const PART_OF = { hips: 'legs', rY: 'right', torso: 'core', head: 'head', rU: 'right', rF: 'right', rH: 'right', rX: 'right', lU: 'left', lF: 'left', lH: 'left', lX: 'left', back: 'back', bk2: 'back', wR: 'core', wL: 'core' };
 
 export function buildMech(build, team, opt = {}) {
   const T = TEAMS[team], colors = pal(T), bones = {}, leg = SK[build.legs], cs = SK[build.core], core = CORES[build.core];
@@ -472,11 +472,12 @@ export function buildMech(build, team, opt = {}) {
   mk('torso', b => core.torso(b)); mk('head', b => core.head(b));
   if (core.wing) { mk('wL', b => core.wing(b)); mk('wR', b => core.wing(b), true); }
   const R = WPN[build.right], L = WPN[build.left], K = WPN[build.back];
-  mk('rU', b => core.upper(b, cs.up), true); mk('rF', b => FORE[build.core](b, cs.fore), true); mk('rH', b => R.hand(b), true); if (R.fist) mk('rX', b => R.fist(b), true);
+  mk('rU', b => core.upper(b, cs.up), true); mk('rF', b => FORE[build.core](b, cs.fore), true); mk('rH', b => R.hand(b), true); if (R.fist) mk('rX', b => R.fist(b), true); if (R.fist2) mk('rY', b => R.fist2(b), true);
   mk('lU', b => core.upper(b, cs.up)); mk('lF', b => FORE[build.core](b, cs.fore)); mk('lH', b => L.hand(b)); if (L.spin) mk('lX', b => L.spin(b));
   mk('back', b => K.back(b)); mk('bk2', b => K.top(b));
   const LG = LEGS[build.legs];
   leg.legs.forEach(([sx], i) => { const m = sx < 0; mk('t' + i, b => LG.thigh(b, leg.thigh), m); mk('s' + i, b => LG.shin(b, leg.shin), m); mk('m' + i, b => LG.meta(b, leg.meta), m); mk('f' + i, b => LG.foot(b), m); });
+  if (leg.kind === 'tank') for (let i = 0; i < 4; i++) mk('p' + i, SPADE);
   // 每个部件一份材质，战损各算各的
   const mats = {}; for (const p of ['core', 'head', 'right', 'left', 'legs', 'back']) mats[p] = detailMaterial({ glow: T.glow });
   const group = new THREE.Group(); let tris = 0;

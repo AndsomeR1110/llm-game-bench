@@ -151,11 +151,12 @@ float n3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
 export { NOISE };
 export function detailMaterial(opt = {}) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 1, roughness: 1, envMapIntensity: opt.env ?? 1 });
-  const U = mat.userData.U = { uGlow: { value: new THREE.Color(opt.glow ?? 0x40d0ff) }, uGlowK: { value: 1 }, uDmg: { value: 0 }, uHot: { value: 0 }, uFlash: { value: 0 } };
+  const U = mat.userData.U = { uGlow: { value: new THREE.Color(opt.glow ?? 0x40d0ff) }, uGlowK: { value: 1 }, uDmg: { value: 0 }, uHot: { value: 0 }, uFlash: { value: 0 }, uHide: { value: 0 } };
+  if (opt.cut) Object.assign(U, { uCut: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uCutC: { value: new THREE.Vector3() } });
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = 'attribute vec4 aM;attribute vec4 aF;varying vec4 vM;varying vec4 vF;varying vec3 vO;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvM=aM;vF=aF;vO=position;');
-    sh.fragmentShader = 'varying vec4 vM;varying vec4 vF;varying vec3 vO;uniform vec3 uGlow;uniform float uGlowK,uDmg,uHot,uFlash;\n' + NOISE + `
+    sh.fragmentShader = 'varying vec4 vM;varying vec4 vF;varying vec3 vO;uniform vec3 uGlow;uniform float uGlowK,uDmg,uHot,uFlash,uHide;\n' + NOISE + `
 float gBump;float gEm;vec3 gEmC;float gRough;float gMetal;
 float lin(float d,float w,float aa){return 1.-smoothstep(w,w+aa,abs(d));}
 void detail(inout vec3 col){
@@ -201,14 +202,20 @@ void detail(inout vec3 col){
  }
 }
 ` + sh.fragmentShader
+      .replace('#include <clipping_planes_fragment>', `if(uHide>.01){ivec2 q=ivec2(gl_FragCoord.xy)&3;int b=((q.x^q.y)&1)*8+(q.y&1)*4+(((q.x^q.y)>>1)&1)*2+((q.y>>1)&1);if(uHide*.74>(float(b)+.5)/16.)discard;}
+#include <clipping_planes_fragment>`)
       .replace('#include <color_fragment>', '#include <color_fragment>\ndetail(diffuseColor.rgb);')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=clamp(gRough,.08,1.);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor=clamp(gMetal,0.,1.);')
       .replace('#include <normal_fragment_maps>', `
  {vec3 dpx=dFdx(-vViewPosition),dpy=dFdy(-vViewPosition);float hx=dFdx(gBump),hy=dFdy(gBump);vec3 r1=cross(dpy,normal),r2=cross(normal,dpx);float dt=dot(dpx,r1);
   vec3 gr=sign(dt)*(hx*r1+hy*r2);normal=normalize(abs(dt)*normal-gr*1.0);}`)
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=gEmC*gEm*uGlowK*4.0;totalEmissiveRadiance+=vec3(1.,.85,.7)*uFlash*.35*(.3+.7*pow(1.-abs(dot(normalize(vViewPosition),normal)),2.));');
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=gEmC*gEm*uGlowK*4.0;totalEmissiveRadiance+=vec3(1.,.85,.7)*uFlash*.35*(.3+.7*pow(1.-abs(dot(normalize(vViewPosition),normal)),2.));totalEmissiveRadiance+=uGlow*uHide*1.6*pow(1.-abs(dot(normalize(vViewPosition),normal)),1.5);');
   };
   mat.customProgramCacheKey = () => 'detail1';
+  if (opt.cut) { // 掩体挡在镜头和机甲中间时，挡住的那一块变成半透明的网点
+    const f = mat.onBeforeCompile; mat.customProgramCacheKey = () => 'cut'; mat.onBeforeCompile = sh => { f(sh); sh.vertexShader = 'varying vec3 vCw;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvCw=(modelMatrix*vec4(position,1.)).xyz;'); sh.fragmentShader = 'varying vec3 vCw;uniform vec4 uCut[2];uniform vec3 uCutC;\n' + sh.fragmentShader.replace('#include <clipping_planes_fragment>', `{float k=0.;for(int i=0;i<2;i++){vec3 d=uCut[i].xyz-uCutC;float L=dot(d,d);float u=dot(vCw-uCutC,d)/L;vec3 e=uCutC+d*u-vCw;float r=length(e*vec3(1.,.72,1.))/max(u,.05);k=max(k,uCut[i].w*smoothstep(5.6,3.6,r)*step(0.,u)*smoothstep(1.-1.2/sqrt(L),1.-3.2/sqrt(L),u));}
+ivec2 q=ivec2(gl_FragCoord.xy)&3;int b=((q.x^q.y)&1)*8+(q.y&1)*4+(((q.x^q.y)>>1)&1)*2+((q.y>>1)&1);if(k*.80>(float(b)+.5)/16.)discard;}
+#include <clipping_planes_fragment>`); }; }
   return mat;
 }

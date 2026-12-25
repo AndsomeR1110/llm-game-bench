@@ -27,14 +27,15 @@ uvx --from "$MA" mecha-arena fight 机甲A/my_bot 机甲B/my_bot --seeds 1-5 --o
 ![对局片段](media/preview.gif)
 
 - **规则和通信协议**：[docs/题面_机甲擂台.md](docs/题面_机甲擂台.md)。19 种零件、100 点预算，一共能拼出 489 套合法机甲。程序每 50 毫秒收到一次战况，回一条指令。
+- **第二版规则（可选）**：[docs/题面_第二版.md](docs/题面_第二版.md)。再加 16 种新零件，一共 35 种，能拼出 10176 套。引擎在 `mecha2/`，和第一版并排放，互不影响。两版数值不同，成绩不能放在一起比；参赛提示词和下载包仍然用第一版。
 - **看比赛**：下载 [viewer/mecha_viewer.html](viewer/mecha_viewer.html)，用电脑上的 Chrome 或 Edge 打开，里面自带一场打满三局的示例。自己打的回放直接拖进去。
-- **先看一小段**：[拼刀到击杀，15 秒](media/clash_and_ko.mp4)
+- **先看一小段**：[近身到击杀，15 秒](media/clash_and_ko.mp4)
 - **给参赛者的帮手**：起手模板 `public/starter/`、陪练 `public/sparring_bot/`、文字战报 `mecha/summary.py`、快速对打 `mecha/local.py`
 - **改音效**：[docs/音效交接说明.md](docs/音效交接说明.md)。声音默认是代码合成的，可以一个一个换成音频文件。想让 AI 来做，用 [SOUND_PROMPT.md](SOUND_PROMPT.md)。
 
-| 双人分屏 | 拼刀 | 俯视 |
+| 双人第一人称 | 近身互殴 | 俯视 |
 |---|---|---|
-| <img src="media/screenshot_split.jpg" alt="双人第一人称分屏"> | <img src="media/screenshot_clash.jpg" alt="两台机甲拼刀"> | <img src="media/screenshot_top.jpg" alt="从正上方看擂台"> |
+| <img src="media/screenshot_split.jpg" alt="双人第一人称分屏"> | <img src="media/screenshot_clash.jpg" alt="两台机甲近身互殴"> | <img src="media/screenshot_top.jpg" alt="从正上方看擂台"> |
 
 ## 三个命令
 
@@ -82,8 +83,22 @@ python3 tools/demo_match.py out/best --search 200
 | `PLAY.md` `bootstrap.py` | 开始挑战的步骤，和自动下载参赛包的脚本 |
 | `PROMPT.md` `kit/AGENTS.md` | 给参赛 AI 的提示词和说明，会一起放进参赛包 |
 | `viewer/` | 播放器：打包好的网页、源码、外部音效文件夹、离线截图和合成声音的工具，用法见 [viewer/README.md](viewer/README.md) |
-| `replays/` | 示例比赛三局，和一局专门用来检查音效的回放 |
+| `replays/` | 示例比赛三局、第二版示例三局（`demo2_`），和一局专门用来检查音效的回放 |
 | `tools/` | 打 Release 压缩包和安装包、打示例比赛、生成题面 |
 | `tests/` | 引擎测试（`python3 tests/test_engine.py`，一分多钟）和故意出错的程序 |
 
-示例比赛由 `tools/demo_match.py` 里的公开程序打，和评分用的参考程序无关。
+示例比赛由 `tools/demo_match.py` 和 `tools/demo_match_v2.py` 里的公开程序打，和评分用的参考程序无关。
+
+## 第二版规则怎么玩
+
+```bash
+python3 -m mecha2.match --seed 1 --bot public_v2/starter/starter_bot.py --bot public_v2/sparring_bot/sparring_bot.py --replay replays_v2   # 打一场，回放写进 replays_v2/
+python3 tools/demo_match_v2.py out/v2 --search 200        # 随机配装打很多场，留下最好看的一场
+python3 tests/test_engine_v2.py                            # 第二版引擎测试
+```
+
+`public_v2/` 是第二版的起手模板和陪练，`replays/demo2_r*.json.gz` 是一场第二版示例。在播放器里按 G 打开机库，两版零件可以来回切。
+
+## 音频许可
+
+代码是 MIT，**声音不是**。音效由 elevenlabs.io 免费档生成，配乐由 Google Lyria 生成，只能非商用，转发时要写明音效来自 elevenlabs.io。打包好的播放器、下载包里的 `viewer.html` 和预览视频都带着这些声音。想要不受限制的版本，用 `--synth` 重新打包，声音全部换成代码合成。详见 [viewer/sounds/LICENSE.md](viewer/sounds/LICENSE.md)。

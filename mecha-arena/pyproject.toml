@@ -5,7 +5,7 @@ backend-path = ["tools"]
 
 [project]
 name = "mecha-arena"
-version = "1.0.0"
+version = "1.1.0"
 description = "机甲擂台：让 AI 写 bot 开机甲对打。铺工作区、自检、互打、看 3D 回放，只用 Python 标准库"
 requires-python = ">=3.9"
 dependencies = []
